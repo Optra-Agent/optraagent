@@ -35,6 +35,7 @@ function makeLiveRouteBackedFetcher() {
       parseUsdgToAtomic("0.02"),
       USDG_ADDRESS_MAINNET,
       ROBINHOOD_MAINNET_CAIP2,
+      NOW,
     );
     if (!verified.valid) return Response.json({ error: verified.reason }, { status: 402 });
 

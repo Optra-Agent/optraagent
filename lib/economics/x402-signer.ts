@@ -132,6 +132,7 @@ export async function verifyX402ExactEvmPayment(
   expectedAmount: string,
   expectedAsset: `0x${string}` = USDG_ADDRESS_MAINNET,
   expectedNetwork: string = ROBINHOOD_MAINNET_CAIP2,
+  now: Date = new Date(),
 ): Promise<{ valid: true; payload: X402PaymentPayload } | { valid: false; reason: string }> {
   let decoded: X402PaymentPayload;
   try {
@@ -153,7 +154,7 @@ export async function verifyX402ExactEvmPayment(
     return { valid: false, reason: "Payment amount is below the required quote." };
   }
 
-  const nowSec = Math.floor(Date.now() / 1000);
+  const nowSec = Math.floor(now.getTime() / 1000);
   if (Number(auth.validBefore) < nowSec) {
     return { valid: false, reason: "Payment authorization has expired." };
   }

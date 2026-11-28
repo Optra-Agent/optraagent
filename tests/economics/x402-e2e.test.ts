@@ -41,7 +41,7 @@ function makeMock402Fetcher(options?: { stale?: boolean; wrongSymbol?: boolean }
         headers: { "payment-required": Buffer.from(JSON.stringify(body), "utf8").toString("base64url") },
       });
     }
-    const verified = await verifyX402ExactEvmPayment(sig, PAY_TO, requirement.amount, USDG_ADDRESS_MAINNET, ROBINHOOD_MAINNET_CAIP2);
+    const verified = await verifyX402ExactEvmPayment(sig, PAY_TO, requirement.amount, USDG_ADDRESS_MAINNET, ROBINHOOD_MAINNET_CAIP2, NOW);
     if (!verified.valid) {
       return Response.json({ error: verified.reason }, { status: 402 });
     }
