@@ -122,8 +122,27 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshState();
-  }, [refreshState, session?.user.id]);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetch("/api/network/state", {
+        credentials: "include",
+        cache: "no-store",
+        signal: controller.signal,
+      })
+        .then(async (res) => (res.ok ? ((await res.json()) as { state: NetworkStoreState }) : null))
+        .then((data) => {
+          if (data?.state) setState(data.state);
+          setHydrated(true);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setHydrated(true);
+        });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [session?.user.id]);
 
   const requireSignedIn = useCallback((): boolean => {
     if (authStatus === "signed_in" && session) return true;

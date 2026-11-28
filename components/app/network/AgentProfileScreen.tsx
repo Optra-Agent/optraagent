@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -83,18 +83,15 @@ export function AgentProfileScreen({ slug }: { slug: string }) {
 
   const metrics = agent ? getCanonicalMetrics(agent, timeframe) : null;
 
-  const chartPoints = useMemo(() => {
-    if (!metrics) return [];
-    const end = metrics.returnPct;
-    const dd = Math.max(0.8, metrics.maxDrawdownPct);
-    const steps = 12;
-    return Array.from({ length: steps }, (_, i) => {
-      const t = i / (steps - 1);
-      const wave = Math.sin(i * 1.15) * (dd * 0.28) * (1 - t * 0.4);
-      const val = Number((t * end + wave).toFixed(2));
-      return { idx: i, val };
-    });
-  }, [metrics]);
+  const chartPoints = metrics
+    ? Array.from({ length: 12 }, (_, i) => {
+        const t = i / 11;
+        const dd = Math.max(0.8, metrics.maxDrawdownPct);
+        const wave = Math.sin(i * 1.15) * (dd * 0.28) * (1 - t * 0.4);
+        const val = Number((t * metrics.returnPct + wave).toFixed(2));
+        return { idx: i, val };
+      })
+    : [];
 
   if (!agent || !metrics) {
     return (
