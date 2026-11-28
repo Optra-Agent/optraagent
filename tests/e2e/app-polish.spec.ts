@@ -4,7 +4,10 @@ test("the app sidebar groups navigation with an icon per destination and no stat
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/agents");
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.locator("a svg")).toHaveCount(7);
+  await expect(nav.locator("a svg")).toHaveCount(8);
+  const networkLink = nav.getByRole("link", { name: "Network", exact: true });
+  await expect(networkLink).toBeVisible();
+  await expect(networkLink).toHaveAttribute("href", "/network");
   await expect(nav.getByText("Workspace", { exact: true })).toBeVisible();
   await expect(nav.getByText("Reference", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Sidebar").getByText("PAPER MODE")).toHaveCount(0);
@@ -13,6 +16,9 @@ test("the app sidebar groups navigation with an icon per destination and no stat
   await expect(banner.getByText("Agents", { exact: true })).toBeVisible();
   await expect(banner.getByText("Robinhood Chain")).toBeVisible();
   await expect(banner.getByRole("note")).toHaveCount(0);
+  await networkLink.click();
+  await expect(page).toHaveURL(/\/network$/);
+  await expect(banner.getByText("Network", { exact: true })).toBeVisible();
 });
 
 test("Agents leads with a connect card and four paper-ready House Agents", async ({ page }) => {
