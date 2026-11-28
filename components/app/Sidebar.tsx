@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { BrandMark } from "../brand";
-import { Activity, FlaskConical, Hammer, Layers, ScrollText, ShieldCheck, Webhook } from "lucide-react";
+import { Activity, FlaskConical, Globe, Hammer, Layers, ScrollText, ShieldCheck, Webhook } from "lucide-react";
 import type { ComponentType } from "react";
 
 export const navGroups = [
   { label: "Workspace", items: [
     { href: "/agents", label: "Agents", icon: Layers },
+    { href: "/network", label: "Network", icon: Globe },
     { href: "/forge", label: "Forge", icon: Hammer },
     { href: "/lab", label: "Lab", icon: FlaskConical },
     { href: "/tape", label: "Tape", icon: ScrollText },

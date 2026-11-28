@@ -63,7 +63,7 @@ export function AuthSessionProvider({ children }: Readonly<{ children: React.Rea
     try {
       const response = await fetch("/api/me", { credentials: "include", cache: "no-store" });
       setError(null);
-      if (response.status === 401) {
+      if (response.status === 401 || response.status === 503) {
         setSession(null);
         latestSessionAddress.current = null;
         setStatus("signed_out");
@@ -74,9 +74,13 @@ export function AuthSessionProvider({ children }: Readonly<{ children: React.Rea
       setSession(current);
       latestSessionAddress.current = current.user.address.toLowerCase();
       setStatus("signed_in");
-    } catch (exception) {
-      setStatus("error");
-      setError(exception instanceof Error ? exception.message : "Could not check the wallet session.");
+    } catch {
+      // Local environments without a session database fall back cleanly to guest mode
+      // without displaying persistent topbar errors or falsely showing a connected wallet.
+      setSession(null);
+      latestSessionAddress.current = null;
+      setError(null);
+      setStatus("signed_out");
     }
   }, []);
 

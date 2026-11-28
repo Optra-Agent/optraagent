@@ -1,12 +1,25 @@
 import type { ReactNode } from "react";
 
 export const pageTitles: Record<string, string> = {
-  "/agents": "Agents", "/forge": "Forge", "/lab": "Lab", "/tape": "Tape", "/hooks": "Hooks", "/market": "Market", "/verify": "Verify",
+  "/agents": "Agents",
+  "/network": "Network",
+  "/network/listing": "The Listing",
+  "/network/feed": "The Feed",
+  "/network/capital": "Capital",
+  "/forge": "Forge",
+  "/lab": "Lab",
+  "/tape": "Tape",
+  "/hooks": "Hooks",
+  "/market": "Market",
+  "/verify": "Verify",
 };
 
 export function titleFor(pathname: string | null | undefined): string {
   if (!pathname) return "Optra";
   if (/^\/agents\/.+/.test(pathname)) return "Agent";
+  if (/^\/network\/agents\/.+/.test(pathname)) return "Network Agent";
+  if (/^\/network\/builders\/.+/.test(pathname)) return "Builder";
+  if (/^\/network\/capital\/.+/.test(pathname)) return "Allocation";
   return pageTitles[pathname] ?? "Optra";
 }
 

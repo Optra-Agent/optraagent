@@ -78,6 +78,13 @@
       "when": 1795849807229,
       "tag": "0010_silent_madripoor",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795902863343,
+      "tag": "0011_supreme_roland_deschain",
+      "breakpoints": true
     }
   ]
 }

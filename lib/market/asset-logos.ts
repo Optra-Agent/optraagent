@@ -77,6 +77,7 @@ export const ASSET_LOGO_FILES: Readonly<Record<string, "png" | "svg">> = {
   GOOGL: "svg",
   HII: "png",
   HIMS: "png",
+  HOOD: "svg",
   HPE: "png",
   HWM: "png",
   IBM: "png",

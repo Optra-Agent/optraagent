@@ -575,3 +575,226 @@ export const harmonicTapeEvents = pgTable("harmonic_tape_events", {
   index("harmonic_tape_events_agent_created_idx").on(table.agentId, table.createdAt),
   index("harmonic_tape_events_decision_idx").on(table.decisionId),
 ]);
+
+// ─── OPTRA Network (Phase 1 Public Pilot Persistence) ───────────────────────
+
+export const networkBuilders = pgTable("network_builders", {
+  id: text("id").primaryKey(),
+  ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+  walletAddress: varchar("wallet_address", { length: 42 }).notNull().unique(),
+  handle: varchar("handle", { length: 64 }).notNull().unique(),
+  displayName: varchar("display_name", { length: 120 }).notNull(),
+  bio: text("bio").notNull().default(""),
+  verifiedLinks: jsonb("verified_links").$type<string[]>().notNull().default([]),
+  publishedAgentCount: integer("published_agent_count").notNull().default(0),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("RUNTIME_PAPER"),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const networkAgents = pgTable("network_agents", {
+  id: text("id").primaryKey(),
+  ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+  ownerAddress: varchar("owner_address", { length: 42 }).notNull(),
+  optraAgentId: text("optra_agent_id").notNull(),
+  slug: varchar("slug", { length: 120 }).notNull().unique(),
+  displayName: varchar("display_name", { length: 120 }).notNull(),
+  description: text("description").notNull(),
+  disclosure: text("disclosure").notNull(),
+  builderId: text("builder_id").notNull().references(() => networkBuilders.id, { onDelete: "cascade" }),
+  strategyType: varchar("strategy_type", { length: 32 }).notNull(),
+  primaryUnderlying: varchar("primary_underlying", { length: 16 }).notNull(),
+  allowedUnderlyings: jsonb("allowed_underlyings").$type<string[]>().notNull().default([]),
+  visibility: varchar("visibility", { length: 16 }).notNull().default("PUBLIC"),
+  status: varchar("status", { length: 16 }).notNull().default("LIVE"),
+  eligibility: varchar("eligibility", { length: 32 }).notNull().default("PUBLIC_EXPERIMENTAL"),
+  currentVersionId: text("current_version_id").notNull(),
+  isHouseAgent: boolean("is_house_agent").notNull().default(false),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("RUNTIME_PAPER"),
+  publicFields: jsonb("public_fields").$type<Record<string, boolean>>().notNull(),
+  riskMandate: jsonb("risk_mandate").$type<Record<string, unknown>>().notNull(),
+  economics: jsonb("economics").$type<Record<string, unknown>>().notNull(),
+  reputationBadges: jsonb("reputation_badges").$type<string[]>().notNull().default([]),
+  harmonicAgentId: text("harmonic_agent_id"),
+  harmonicFilingId: text("harmonic_filing_id"),
+  mainnetTxRef: text("mainnet_tx_ref"),
+  metricsByTimeframe: jsonb("metrics_by_timeframe").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+}, (table) => [
+  index("network_agents_owner_idx").on(table.ownerUserId),
+  index("network_agents_builder_idx").on(table.builderId),
+]);
+
+export const networkAgentVersions = pgTable("network_agent_versions", {
+  id: text("id").primaryKey(),
+  networkAgentId: text("network_agent_id").notNull().references(() => networkAgents.id, { onDelete: "cascade" }),
+  version: varchar("version", { length: 32 }).notNull(),
+  recipeHash: varchar("recipe_hash", { length: 80 }).notNull(),
+  strategyMandateHash: varchar("strategy_mandate_hash", { length: 80 }).notNull(),
+  riskMandateHash: varchar("risk_mandate_hash", { length: 80 }).notNull(),
+  economicMandateHash: varchar("economic_mandate_hash", { length: 80 }),
+  verificationState: varchar("verification_state", { length: 24 }).notNull(),
+  verifierLabel: varchar("verifier_label", { length: 32 }).notNull(),
+  runtimeVersion: varchar("runtime_version", { length: 48 }).notNull(),
+  changelog: text("changelog").notNull(),
+  isMaterialChange: boolean("is_material_change").notNull().default(false),
+  materialChangeSummary: text("material_change_summary"),
+  maxPositionPct: integer("max_position_pct").notNull().default(5),
+  allowedUnderlyings: jsonb("allowed_underlyings").$type<string[]>().notNull().default([]),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("RUNTIME_PAPER"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
+}, (table) => [
+  index("network_versions_agent_idx").on(table.networkAgentId, table.createdAt),
+]);
+
+export const networkCapacities = pgTable("network_capacities", {
+  agentId: text("agent_id").primaryKey().references(() => networkAgents.id, { onDelete: "cascade" }),
+  softCapacityUsd: integer("soft_capacity_usd").notNull().default(25000),
+  hardCapacityUsd: integer("hard_capacity_usd").notNull().default(40000),
+  allocatedCapitalUsd: integer("allocated_capital_usd").notNull().default(0),
+  status: varchar("status", { length: 24 }).notNull().default("OPEN"),
+});
+
+export const networkFollows = pgTable("network_follows", {
+  id: text("id").primaryKey(),
+  followerUserId: text("follower_user_id").notNull(),
+  targetType: varchar("target_type", { length: 16 }).notNull(),
+  targetId: text("target_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("network_follows_unique_idx").on(table.followerUserId, table.targetType, table.targetId),
+]);
+
+export const networkPosts = pgTable("network_posts", {
+  id: text("id").primaryKey(),
+  ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+  ownerAddress: varchar("owner_address", { length: 42 }).notNull(),
+  builderId: text("builder_id").notNull(),
+  networkAgentId: text("network_agent_id"),
+  category: varchar("category", { length: 32 }).notNull(),
+  title: varchar("title", { length: 200 }).notNull(),
+  body: text("body").notNull(),
+  underlyings: jsonb("underlyings").$type<string[]>().notNull().default([]),
+  linkedEvidenceUrl: text("linked_evidence_url"),
+  linkedEvidenceLabel: text("linked_evidence_label"),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("DEMO_SIMULATION"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const networkActivities = pgTable("network_activities", {
+  id: text("id").primaryKey(),
+  agentId: text("agent_id").notNull(),
+  sourceTapeEventId: text("source_tape_event_id").notNull(),
+  activityType: varchar("activity_type", { length: 32 }).notNull(),
+  headline: varchar("headline", { length: 240 }).notNull(),
+  summary: text("summary").notNull(),
+  underlying: varchar("underlying", { length: 16 }).notNull(),
+  strategyVersion: varchar("strategy_version", { length: 32 }).notNull(),
+  evidenceStatus: varchar("evidence_status", { length: 48 }).notNull(),
+  executionStatus: varchar("execution_status", { length: 48 }).notNull(),
+  publicPayload: jsonb("public_payload").$type<Record<string, string | number | boolean>>().notNull().default({}),
+  integrityHash: varchar("integrity_hash", { length: 80 }).notNull(),
+  linkedEvidenceUrl: text("linked_evidence_url"),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("RUNTIME_PAPER"),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const networkComments = pgTable("network_comments", {
+  id: text("id").primaryKey(),
+  targetId: text("target_id").notNull(),
+  ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+  ownerAddress: varchar("owner_address", { length: 42 }).notNull(),
+  authorHandle: varchar("author_handle", { length: 64 }).notNull(),
+  authorName: varchar("author_name", { length: 120 }).notNull(),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("network_comments_target_idx").on(table.targetId, table.createdAt),
+]);
+
+export const networkReactions = pgTable("network_reactions", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  targetId: text("target_id").notNull(),
+  kind: varchar("kind", { length: 16 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("network_reactions_unique_idx").on(table.userId, table.targetId, table.kind),
+]);
+
+export const networkAllocations = pgTable("network_allocations", {
+  allocationId: text("allocation_id").primaryKey(),
+  ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "cascade" }),
+  followerAddress: varchar("follower_address", { length: 42 }).notNull(),
+  networkAgentId: text("network_agent_id").notNull(),
+  strategyVersionId: text("strategy_version_id").notNull(),
+  strategyVersionLabel: varchar("strategy_version_label", { length: 32 }).notNull(),
+  pendingVersionId: text("pending_version_id"),
+  pendingVersionLabel: varchar("pending_version_label", { length: 32 }),
+  maxAllocatedCapitalUsd: integer("max_allocated_capital_usd").notNull(),
+  usedCapitalUsd: integer("used_capital_usd").notNull().default(0),
+  availableCapitalUsd: integer("available_capital_usd").notNull(),
+  maxPerTradeCapitalUsd: integer("max_per_trade_capital_usd").notNull(),
+  maxOpenPositions: integer("max_open_positions").notNull(),
+  maxDailyLossUsd: integer("max_daily_loss_usd").notNull(),
+  dailyLossUsedUsd: integer("daily_loss_used_usd").notNull().default(0),
+  allowedUnderlyings: jsonb("allowed_underlyings").$type<string[]>().notNull().default([]),
+  autoFollowVersionPolicy: varchar("auto_follow_version_policy", { length: 32 }).notNull(),
+  creatorFeePct: varchar("creator_fee_pct", { length: 16 }).notNull(),
+  platformFeePct: varchar("platform_fee_pct", { length: 16 }).notNull(),
+  paused: boolean("paused").notNull().default(false),
+  revoked: boolean("revoked").notNull().default(false),
+  simulatedPnlUsd: varchar("simulated_pnl_usd", { length: 24 }).notNull().default("0"),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("DEMO_SIMULATION"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("network_allocations_owner_idx").on(table.ownerUserId),
+]);
+
+export const networkExecutions = pgTable("network_executions", {
+  id: text("id").primaryKey(),
+  allocationId: text("allocation_id").notNull().references(() => networkAllocations.allocationId, { onDelete: "cascade" }),
+  networkAgentId: text("network_agent_id").notNull(),
+  signalId: text("signal_id").notNull(),
+  action: varchar("action", { length: 48 }).notNull(),
+  underlying: varchar("underlying", { length: 16 }).notNull(),
+  status: varchar("status", { length: 24 }).notNull(),
+  rejectionReason: text("rejection_reason"),
+  signalPriceUsd: varchar("signal_price_usd", { length: 24 }).notNull(),
+  builderFillUsd: varchar("builder_fill_usd", { length: 24 }).notNull(),
+  followerFillUsd: varchar("follower_fill_usd", { length: 24 }).notNull(),
+  requestedSizeUsd: varchar("requested_size_usd", { length: 24 }).notNull(),
+  approvedSizeUsd: varchar("approved_size_usd", { length: 24 }).notNull(),
+  slippageBps: integer("slippage_bps").notNull().default(0),
+  executionDelayMs: integer("execution_delay_ms").notNull().default(0),
+  creatorFeeUsd: varchar("creator_fee_usd", { length: 24 }).notNull().default("0"),
+  platformFeeUsd: varchar("platform_fee_usd", { length: 24 }).notNull().default("0"),
+  venueFeeUsd: varchar("venue_fee_usd", { length: 24 }).notNull().default("0"),
+  simulatedPnlDeltaUsd: varchar("simulated_pnl_delta_usd", { length: 24 }).notNull().default("0"),
+  strategyVersion: varchar("strategy_version", { length: 32 }).notNull(),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("DEMO_SIMULATION"),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("network_executions_alloc_idx").on(table.allocationId, table.occurredAt),
+]);
+
+export const networkPositions = pgTable("network_positions", {
+  id: text("id").primaryKey(),
+  allocationId: text("allocation_id").notNull().references(() => networkAllocations.allocationId, { onDelete: "cascade" }),
+  networkAgentId: text("network_agent_id").notNull(),
+  underlying: varchar("underlying", { length: 16 }).notNull(),
+  optionLabel: varchar("option_label", { length: 80 }).notNull(),
+  side: varchar("side", { length: 24 }).notNull(),
+  notionalUsd: varchar("notional_usd", { length: 24 }).notNull(),
+  entryPriceUsd: varchar("entry_price_usd", { length: 24 }).notNull(),
+  markPriceUsd: varchar("mark_price_usd", { length: 24 }).notNull(),
+  unrealizedPnlUsd: varchar("unrealized_pnl_usd", { length: 24 }).notNull(),
+  status: varchar("status", { length: 16 }).notNull().default("OPEN"),
+  provenance: varchar("provenance", { length: 32 }).notNull().default("DEMO_SIMULATION"),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("network_positions_alloc_idx").on(table.allocationId),
+]);
