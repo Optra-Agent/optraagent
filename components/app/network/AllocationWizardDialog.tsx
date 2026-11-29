@@ -24,6 +24,13 @@ import { useNetwork } from "./NetworkProvider";
 import { WizardStepper } from "./WizardStepper";
 import { STRATEGY_LABELS, VERSION_POLICY_LABELS } from "../../../lib/network/labels";
 import { getAgentCapacity, getCurrentVersion } from "../../../lib/network/service";
+import {
+  buildCreateAllocationTx,
+  buildUsdgApprovalTx,
+  isRealMoneyCapitalEnabled,
+  signAndSendOnChainTx,
+} from "../../../lib/network/capital-onchain";
+import { computeBytes32Id } from "../../../lib/network/contracts";
 import type {
   AllocationMandate,
   NetworkAgent,
@@ -152,6 +159,47 @@ export function AllocationWizardDialog({
         allowedUnderlyings: selectedUnderlyings,
         autoFollowVersionPolicy: versionPolicy,
       });
+
+      if (isRealMoneyCapitalEnabled()) {
+        const eth = (
+          window as unknown as {
+            ethereum?: { request: (args: { method: string }) => Promise<string[]> };
+          }
+        ).ethereum;
+        const accounts = await eth?.request({ method: "eth_requestAccounts" });
+        const owner = accounts?.[0] as `0x${string}` | undefined;
+        if (!owner) {
+          throw new Error("Connect MetaMask to sign on-chain USDG allocation.");
+        }
+        const approveTx = buildUsdgApprovalTx(4663, Number(allocationUsd));
+        await signAndSendOnChainTx(4663, owner, approveTx);
+        const policyStr = String(versionPolicy);
+        const policyCode: 0 | 1 | 2 = policyStr.includes("AUTO")
+          ? 1
+          : policyStr.includes("MANUAL")
+            ? 2
+            : 0;
+        const allocId =
+          (result as { id?: string; allocationId?: string }).id ??
+          (result as { allocationId?: string }).allocationId ??
+          `${agent.id}-${Date.now()}`;
+        const verId = agent.currentVersionId;
+        const createTx = buildCreateAllocationTx(4663, {
+          allocationId: allocId,
+          agentId: agent.id,
+          versionId: verId,
+          versionPolicy: policyCode,
+          maxAllocatedCapitalUsd: Number(allocationUsd),
+          maxPerTradeCapitalUsd: Number(maxPerTradeUsd),
+          maxDailyLossUsd: Number(dailyLossCapUsd),
+          maxOpenPositions: Number(maxOpenPositions),
+          executor: owner,
+          delegationExpiryUnix: Math.floor(Date.now() / 1000) + 30 * 86400,
+          policyHash: computeBytes32Id(`${allocId}:${verId}`),
+        });
+        await signAndSendOnChainTx(4663, owner, createTx);
+      }
+
       setCreated(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Allocation failed.");
@@ -304,7 +352,7 @@ export function AllocationWizardDialog({
                       />
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {[100, 250, 500, 1000].map((preset) => (
+                      {[5, 100, 250, 500, 1000].map((preset) => (
                         <Button
                           key={preset}
                           type="button"
