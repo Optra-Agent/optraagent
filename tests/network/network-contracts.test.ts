@@ -19,11 +19,11 @@ describe("OPTRA Network contract bindings & manifest", () => {
     ]);
 
     for (const entry of NETWORK_CONTRACT_MANIFEST) {
-      expect(entry.status).toBe("COMPILED_AND_TESTED");
+      expect(entry.status).toBe("MAINNET_PILOT_LIVE");
       expect(entry.testnetAddress).toBeNull();
       expect(entry.testnetDeployTx).toBeNull();
-      expect(entry.mainnetAddress).toBeNull();
-      expect(entry.mainnetDeployTx).toBeNull();
+      expect(entry.mainnetAddress).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      expect(entry.mainnetDeployTx).toMatch(/^0x[0-9a-fA-F]{64}$/);
     }
   });
 

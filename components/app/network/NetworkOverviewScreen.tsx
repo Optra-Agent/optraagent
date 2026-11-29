@@ -6,7 +6,12 @@ import { Chip, PageHeader, Panel } from "../ui";
 import { AgentAvatar, NetworkSubnav, ProvenanceChip } from "./NetworkChrome";
 import { useNetwork } from "./NetworkProvider";
 import { MAINNET_EVIDENCE } from "../../../lib/network/evidence";
-import { NETWORK_CONTRACT_MANIFEST, ROBINHOOD_MAINNET, ROBINHOOD_TESTNET } from "../../../lib/network/contracts";
+import {
+  NETWORK_CONTRACT_MANIFEST,
+  NVDA_SHIELD_MAINNET_PUBLICATION,
+  ROBINHOOD_MAINNET,
+  networkExplorerTxUrl,
+} from "../../../lib/network/contracts";
 import { STRATEGY_LABELS } from "../../../lib/network/labels";
 import { getCanonicalMetrics, rankAgentsDeterministically } from "../../../lib/network/service";
 
@@ -174,8 +179,8 @@ export function NetworkOverviewScreen() {
 
       <Panel>
         <div className="panel-head">
-          <h2>On-Chain Contracts &amp; Pilot Readiness</h2>
-          <Chip tone="neutral">Testnet {ROBINHOOD_TESTNET.chainId} &amp; Mainnet {ROBINHOOD_MAINNET.chainId}</Chip>
+          <h2>On-Chain Contracts &amp; Mainnet Evidence</h2>
+          <Chip tone="azure">Robinhood Mainnet {ROBINHOOD_MAINNET.chainId}</Chip>
         </div>
         <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-3">
           {NETWORK_CONTRACT_MANIFEST.map((contract) => (
@@ -185,22 +190,49 @@ export function NetworkOverviewScreen() {
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="font-semibold text-[var(--text)]">{contract.name}</p>
-                <Chip tone="azure">
-                  {contract.mainnetAddress ? "Mainnet Live" : contract.testnetAddress ? "Testnet Live" : "Foundry Verified"}
+                <Chip tone="gain">
+                  {contract.mainnetAddress ? "Mainnet Live" : "Foundry Verified"}
                 </Chip>
               </div>
               <p className="mt-1.5 text-[var(--muted)]">
                 {CONTRACT_DESCRIPTIONS[contract.name] ?? "OPTRA Network smart contract"}
               </p>
-              <p className="mono mt-2 text-[11px] text-[var(--muted)]">
-                {contract.mainnetAddress
-                  ? `Mainnet: ${contract.mainnetAddress}`
-                  : contract.testnetAddress
-                    ? `Testnet: ${contract.testnetAddress}`
-                    : "Awaiting owner deployment signature"}
-              </p>
+              {contract.mainnetAddress && contract.mainnetDeployTx ? (
+                <div className="mt-2 space-y-1">
+                  <p className="mono truncate text-[11px] text-[var(--text)]">
+                    {contract.mainnetAddress}
+                  </p>
+                  <a
+                    href={networkExplorerTxUrl(ROBINHOOD_MAINNET.chainId, contract.mainnetDeployTx)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mono inline-flex items-center gap-1 text-[11px] text-[var(--azure-hover)] underline"
+                  >
+                    Inspect Deploy Tx
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              ) : null}
             </div>
           ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line-soft)] bg-[var(--bg)] px-3 py-2 text-xs">
+          <span className="text-[var(--muted)]">
+            <strong className="text-[var(--text)]">NVDA Shield</strong> published on-chain (
+            <span className="mono">{NVDA_SHIELD_MAINNET_PUBLICATION.versionHash.slice(0, 14)}…</span>)
+          </span>
+          <a
+            href={networkExplorerTxUrl(
+              NVDA_SHIELD_MAINNET_PUBLICATION.chainId,
+              NVDA_SHIELD_MAINNET_PUBLICATION.txHash,
+            )}
+            target="_blank"
+            rel="noreferrer"
+            className="mono inline-flex items-center gap-1 text-[11px] text-[var(--azure-hover)] underline"
+          >
+            Inspect Publication Tx
+            <ExternalLink className="h-3 w-3" />
+          </a>
         </div>
       </Panel>
 

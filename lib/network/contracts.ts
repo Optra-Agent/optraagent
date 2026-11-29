@@ -28,27 +28,36 @@ export const NETWORK_CONTRACT_MANIFEST: readonly NetworkContractDeployment[] = [
     name: "AgentListingRegistry",
     testnetAddress: null,
     testnetDeployTx: null,
-    mainnetAddress: null,
-    mainnetDeployTx: null,
-    status: "COMPILED_AND_TESTED",
+    mainnetAddress: "0xccbe990b11a9a006eae245e3a5c928f70c77301c",
+    mainnetDeployTx: "0xb33eae7beda370334579b7f43f32f3f1dfaf0af361726c007e9ce1927eba1957",
+    status: "MAINNET_PILOT_LIVE",
   },
   {
     name: "CreatorFeeRouter",
     testnetAddress: null,
     testnetDeployTx: null,
-    mainnetAddress: null,
-    mainnetDeployTx: null,
-    status: "COMPILED_AND_TESTED",
+    mainnetAddress: "0x3bEfc493d55294CbFC1880fFE55603124574473e",
+    mainnetDeployTx: "0x3800940ab8cd21a6c02e49de537359adaf1eddd0daf189987e61509ea5cb7f46",
+    status: "MAINNET_PILOT_LIVE",
   },
   {
     name: "AllocationRegistry",
     testnetAddress: null,
     testnetDeployTx: null,
-    mainnetAddress: null,
-    mainnetDeployTx: null,
-    status: "COMPILED_AND_TESTED",
+    mainnetAddress: "0xdd4f638be76352dbcb42e2313e5a715a58faace7",
+    mainnetDeployTx: "0x9d78ddb7131f012e7cb8a9c558158248324c66b86a0e4478f098cc9b9d1c5c14",
+    status: "MAINNET_PILOT_LIVE",
   },
 ];
+
+export const NVDA_SHIELD_MAINNET_PUBLICATION = {
+  chainId: 4663 as const,
+  registryAddress: "0xccbe990b11a9a006eae245e3a5c928f70c77301c" as `0x${string}`,
+  txHash: "0x64ad3de824c44837c9e1247d359aacafa84ab532441fc39df8906d5663eb4796" as `0x${string}`,
+  agentId: "0x18b06670bee02a331ae593dfc8ef6b0f10e6783640f0f7d96fe0f1b26e533dec" as `0x${string}`,
+  versionHash: "0xee7720b1de0897bf8c63f0ca08c50c1fa5de95406e5c561a6da770844504e1b8" as `0x${string}`,
+  metadataURI: "https://optraagent.cc/api/public/v1/agents/nvda-shield",
+} as const;
 
 export const AGENT_LISTING_REGISTRY_ABI = parseAbi([
   "function publishAgent(bytes32 agentId, bytes32 versionHash, string metadataURI) external",
