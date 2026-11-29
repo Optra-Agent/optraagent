@@ -6,8 +6,15 @@ import { Chip, PageHeader, Panel } from "../ui";
 import { AgentAvatar, NetworkSubnav, ProvenanceChip } from "./NetworkChrome";
 import { useNetwork } from "./NetworkProvider";
 import { MAINNET_EVIDENCE } from "../../../lib/network/evidence";
+import { NETWORK_CONTRACT_MANIFEST, ROBINHOOD_MAINNET, ROBINHOOD_TESTNET } from "../../../lib/network/contracts";
 import { STRATEGY_LABELS } from "../../../lib/network/labels";
 import { getCanonicalMetrics, rankAgentsDeterministically } from "../../../lib/network/service";
+
+const CONTRACT_DESCRIPTIONS: Record<string, string> = {
+  AgentListingRegistry: "Immutable agent ownership, version hashes, and archive status.",
+  CreatorFeeRouter: "Hard-capped creator (2% max) and platform (1% max) fee routing.",
+  AllocationRegistry: "Non-custodial follower escrow, personal risk caps, and scoped execution.",
+};
 
 export function NetworkOverviewScreen() {
   const { state } = useNetwork();
@@ -162,6 +169,38 @@ export function NetworkOverviewScreen() {
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
+        </div>
+      </Panel>
+
+      <Panel>
+        <div className="panel-head">
+          <h2>On-Chain Contracts &amp; Pilot Readiness</h2>
+          <Chip tone="neutral">Testnet {ROBINHOOD_TESTNET.chainId} &amp; Mainnet {ROBINHOOD_MAINNET.chainId}</Chip>
+        </div>
+        <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-3">
+          {NETWORK_CONTRACT_MANIFEST.map((contract) => (
+            <div
+              key={contract.name}
+              className="rounded border border-[var(--line-soft)] bg-[var(--bg)] p-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold text-[var(--text)]">{contract.name}</p>
+                <Chip tone="azure">
+                  {contract.mainnetAddress ? "Mainnet Live" : contract.testnetAddress ? "Testnet Live" : "Foundry Verified"}
+                </Chip>
+              </div>
+              <p className="mt-1.5 text-[var(--muted)]">
+                {CONTRACT_DESCRIPTIONS[contract.name] ?? "OPTRA Network smart contract"}
+              </p>
+              <p className="mono mt-2 text-[11px] text-[var(--muted)]">
+                {contract.mainnetAddress
+                  ? `Mainnet: ${contract.mainnetAddress}`
+                  : contract.testnetAddress
+                    ? `Testnet: ${contract.testnetAddress}`
+                    : "Awaiting owner deployment signature"}
+              </p>
+            </div>
+          ))}
         </div>
       </Panel>
 
