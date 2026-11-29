@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -48,6 +48,11 @@ import { AllocationWizardDialog } from "./AllocationWizardDialog";
 import { AgentAvatar, NetworkSubnav } from "./NetworkChrome";
 import { useNetwork } from "./NetworkProvider";
 import { VERSION_POLICY_LABELS } from "../../../lib/network/labels";
+import {
+  fetchUsdgBalanceAndAllowance,
+  getAllocationRegistryAddress,
+  isRealMoneyCapitalEnabled,
+} from "../../../lib/network/capital-onchain";
 
 export function CapitalDashboardScreen() {
   const {
@@ -60,6 +65,37 @@ export function CapitalDashboardScreen() {
     toggleEmergencyStop,
     simulateSignal,
   } = useNetwork();
+  const [usdgStatus, setUsdgStatus] = useState<{ balanceUsd: string; allowanceUsd: string } | null>(
+    null,
+  );
+  const realMoneyEnabled = isRealMoneyCapitalEnabled();
+  const mainnetRegistry = getAllocationRegistryAddress(4663);
+
+  useEffect(() => {
+    const eth = (
+      window as unknown as {
+        ethereum?: { request: (args: { method: string }) => Promise<string[]> };
+      }
+    ).ethereum;
+    if (!eth) return;
+    let cancelled = false;
+    eth
+      .request({ method: "eth_accounts" })
+      .then((accounts) => {
+        const addr = accounts?.[0];
+        if (!addr || !addr.startsWith("0x")) return null;
+        return fetchUsdgBalanceAndAllowance(4663, addr as `0x${string}`);
+      })
+      .then((res) => {
+        if (!cancelled && res) setUsdgStatus(res);
+      })
+      .catch(() => {
+        if (!cancelled) setUsdgStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const [wizardAgentId, setWizardAgentId] = useState<string>(
     state.agents[0]?.id ?? "",
@@ -171,8 +207,17 @@ export function CapitalDashboardScreen() {
           <div className="text-xs">
             <p className="font-semibold text-[var(--text)]">Back a Listed Agent</p>
             <p className="text-[var(--muted)]">
-              Paper allocation mode — no real funds move and no wallet allowances are granted.
+              {realMoneyEnabled
+                ? "On-chain USDG pilot mode active."
+                : "Paper allocation mode — no real funds move and no wallet allowances are granted."}
             </p>
+            {usdgStatus ? (
+              <p className="mono mt-1 text-[11px] text-[var(--muted)]">
+                Wallet USDG: {Number(usdgStatus.balanceUsd).toFixed(2)} USDG · Allowance:{" "}
+                {Number(usdgStatus.allowanceUsd).toFixed(2)} USDG
+                {mainnetRegistry ? ` · Registry: ${mainnetRegistry.slice(0, 10)}…` : ""}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Select value={wizardAgentId} onValueChange={setWizardAgentId}>
