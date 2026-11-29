@@ -1,8 +1,19 @@
-import { encodeFunctionData, parseAbi } from "viem";
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  encodeFunctionData,
+  formatUnits,
+  http,
+  parseAbi,
+} from "viem";
 import {
   ALLOCATION_REGISTRY_ABI,
   NETWORK_CONTRACT_MANIFEST,
+  ROBINHOOD_MAINNET,
+  ROBINHOOD_TESTNET,
   computeBytes32Id,
+  networkExplorerTxUrl,
 } from "./contracts";
 
 export const MAINNET_USDG_ADDRESS = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168" as const;
@@ -21,6 +32,92 @@ export function isRealMoneyCapitalEnabled(): boolean {
     process.env.NEXT_PUBLIC_CAPITAL_REAL_MONEY_ENABLED === "true" &&
     process.env.NEXT_PUBLIC_LIVE_TRADING_ENABLED === "true"
   );
+}
+
+export function assertServerRealMoneyAuthorized(): void {
+  if (
+    process.env.CAPITAL_ENABLED !== "true" ||
+    process.env.LIVE_TRADING_ENABLED !== "true"
+  ) {
+    throw new Error(
+      "Real-money Capital is disabled on server (CAPITAL_ENABLED and LIVE_TRADING_ENABLED must both be true).",
+    );
+  }
+}
+
+export async function fetchUsdgBalanceAndAllowance(
+  chainId: 4663 | 46630,
+  owner: `0x${string}`,
+): Promise<{ balanceUsd: string; allowanceUsd: string }> {
+  const rpcUrl = chainId === 46630 ? ROBINHOOD_TESTNET.rpcUrl : ROBINHOOD_MAINNET.rpcUrl;
+  const spender = getAllocationRegistryAddress(chainId);
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const balance = (await pub.readContract({
+    address: MAINNET_USDG_ADDRESS,
+    abi: ERC20_USDG_ABI,
+    functionName: "balanceOf",
+    args: [owner],
+  })) as bigint;
+  const allowance = spender
+    ? ((await pub.readContract({
+        address: MAINNET_USDG_ADDRESS,
+        abi: ERC20_USDG_ABI,
+        functionName: "allowance",
+        args: [owner, spender],
+      })) as bigint)
+    : 0n;
+  return {
+    balanceUsd: formatUnits(balance, USDG_DECIMALS),
+    allowanceUsd: formatUnits(allowance, USDG_DECIMALS),
+  };
+}
+
+export async function fetchOnChainAllocationBalance(
+  chainId: 4663 | 46630,
+  allocationId: string,
+): Promise<{ totalUsd: string; freeUsd: string }> {
+  const registry = getAllocationRegistryAddress(chainId);
+  if (!registry) {
+    return { totalUsd: "0", freeUsd: "0" };
+  }
+  const rpcUrl = chainId === 46630 ? ROBINHOOD_TESTNET.rpcUrl : ROBINHOOD_MAINNET.rpcUrl;
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const [total, free] = (await pub.readContract({
+    address: registry,
+    abi: ALLOCATION_REGISTRY_ABI,
+    functionName: "getFollowerBalance",
+    args: [computeBytes32Id(allocationId)],
+  })) as [bigint, bigint];
+  return {
+    totalUsd: formatUnits(total, USDG_DECIMALS),
+    freeUsd: formatUnits(free, USDG_DECIMALS),
+  };
+}
+
+export async function signAndSendOnChainTx(
+  chainId: 4663 | 46630,
+  account: `0x${string}`,
+  tx: { to: `0x${string}`; data: `0x${string}` },
+): Promise<{ txHash: `0x${string}`; explorerUrl: string }> {
+  const eth = (
+    window as unknown as {
+      ethereum?: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> };
+    }
+  ).ethereum;
+  if (!eth) {
+    throw new Error("MetaMask (window.ethereum) not detected.");
+  }
+  const rpcUrl = chainId === 46630 ? ROBINHOOD_TESTNET.rpcUrl : ROBINHOOD_MAINNET.rpcUrl;
+  const pub = createPublicClient({ transport: http(rpcUrl) });
+  const wallet = createWalletClient({ account, transport: custom(eth) });
+  const txHash = await wallet.sendTransaction({
+    account,
+    to: tx.to,
+    data: tx.data,
+    chain: null,
+  });
+  await pub.waitForTransactionReceipt({ hash: txHash });
+  return { txHash, explorerUrl: networkExplorerTxUrl(chainId, txHash) };
 }
 
 export function getAllocationRegistryAddress(chainId: 4663 | 46630): `0x${string}` | null {
