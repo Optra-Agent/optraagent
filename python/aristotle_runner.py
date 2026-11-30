@@ -145,7 +145,7 @@ async def handle_command(payload: dict[str, Any]) -> dict[str, Any]:
         project_id = str(payload["projectId"])
         run_id = str(payload["runId"])
         project = await Project.from_id(project_id)
-        task = await AgentTask.from_id(project_id=project_id, agent_task_id=run_id)
+        task = await AgentTask.from_id(run_id)
         decls = await project.get_declarations(declaration_type=declaration.DeclarationType.PROPERTY)
         return {
             "ok": True,
@@ -156,9 +156,8 @@ async def handle_command(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
     if cmd == "cancel_run":
-        project_id = str(payload["projectId"])
         run_id = str(payload["runId"])
-        task = await AgentTask.from_id(project_id=project_id, agent_task_id=run_id)
+        task = await AgentTask.from_id(run_id)
         await task.cancel()
         return {"ok": True, "canceled": True, "runId": run_id}
 
