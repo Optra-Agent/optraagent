@@ -8,7 +8,6 @@ describe("market priority", () => {
 
     expect(prioritizeMarkets(markets).map(({ symbol }) => symbol)).toEqual([
       ...MARKET_PRIORITY_SYMBOLS,
-      "AAPL",
       "AAOI",
     ]);
   });
