@@ -10,6 +10,10 @@ import { AristotleRepository } from "../../../../../lib/aristotle/repository";
 import { verifyRuntimeAttestation } from "../../../../../lib/aristotle/attestation";
 import { AristotleVerificationWorker } from "../../../../../lib/aristotle/worker";
 import { invalidateStaleProofs } from "../../../../../lib/aristotle/invalidation";
+import {
+  buildAgentGradingSummary,
+  reconcilePendingHarmonicFilings,
+} from "../../../../../lib/harmonic/grading-pipeline";
 
 export async function GET(
   _req: Request,
@@ -46,11 +50,18 @@ export async function GET(
     aristotleRepo.listDecisionEnvelopes(agentId, 10),
   ]);
 
+  const gradingSummary = buildAgentGradingSummary({
+    registryId: binding?.harmonicRegistryId ?? null,
+    expectations,
+    grades,
+  });
+
   return NextResponse.json({
     binding,
     policy,
     expectations,
     grades,
+    gradingSummary,
     proofs,
     tapeEvents,
     aristotle: {
@@ -105,6 +116,11 @@ export async function POST(
         requireProofBeforeActivation: Boolean(body.requireProofBeforeActivation),
       });
       return NextResponse.json({ ok: true, policy });
+    }
+
+    if (action === "reconcile") {
+      const reconciled = await reconcilePendingHarmonicFilings(db);
+      return NextResponse.json({ ok: true, reconciled });
     }
 
     if (action === "aristotleVerify") {

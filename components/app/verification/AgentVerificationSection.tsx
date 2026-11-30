@@ -68,6 +68,28 @@ type HarmonicState = {
     harmonicReference: string | null;
     gradedAt: string;
   }>;
+  gradingSummary?: {
+    agentUrl: string | null;
+    totalFiled: number;
+    totalGraded: number;
+    correctCount: number;
+    incorrectCount: number;
+    pendingCount: number;
+    accuracyPct: number | null;
+    rankingThreshold: number;
+    remainingToRankThreshold: number;
+    rankingEligible: boolean;
+    upcomingMaturities: Array<{
+      decisionId: string;
+      subject: string;
+      direction: string;
+      horizon: string;
+      harmonicReference: string | null;
+      filingUrl: string | null;
+      filedAt: string;
+      matureAt: string;
+    }>;
+  };
   tapeEvents: Array<{
     id: string;
     eventType: string;
@@ -271,6 +293,14 @@ export function AgentVerificationSection({
             >
               {busy === "file" ? "Filing..." : "File Expectation"}
             </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void runAction("reconcile")}
+              className="rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 hover:bg-zinc-700 disabled:opacity-50"
+            >
+              {busy === "reconcile" ? "Reconciling..." : "Reconcile Grades"}
+            </button>
           </div>
         </div>
 
@@ -317,15 +347,55 @@ export function AgentVerificationSection({
           </div>
 
           <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Outcome &amp; Grade</div>
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Outcome &amp; Rank Progress</div>
             <div className="mt-1 text-sm font-medium text-zinc-100">
-              {latestGrade ? latestGrade.expectationOutcome : "NONE"}
+              {data?.gradingSummary
+                ? `${data.gradingSummary.correctCount}/${data.gradingSummary.totalGraded} (${data.gradingSummary.accuracyPct ?? 0}%)`
+                : latestGrade
+                  ? latestGrade.expectationOutcome
+                  : "NONE"}
             </div>
             <div className="mt-0.5 text-xs text-zinc-400">
-              {latestGrade ? `Compliance: ${latestGrade.ruleCompliance}` : "Awaiting graded action"}
+              {data?.gradingSummary
+                ? data.gradingSummary.rankingEligible
+                  ? "Rank-eligible (≥30 graded)"
+                  : `${data.gradingSummary.remainingToRankThreshold} more graded to rank (30 min)`
+                : latestGrade
+                  ? `Compliance: ${latestGrade.ruleCompliance}`
+                  : "Awaiting graded action"}
             </div>
           </div>
         </div>
+
+        {data?.gradingSummary?.upcomingMaturities && data.gradingSummary.upcomingMaturities.length > 0 && (
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3 text-xs">
+            <div className="mb-1.5 font-medium text-zinc-200">
+              Upcoming Harmonic Maturities ({data.gradingSummary.upcomingMaturities.length})
+            </div>
+            <div className="space-y-1">
+              {data.gradingSummary.upcomingMaturities.slice(0, 5).map((m) => (
+                <div key={m.decisionId} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
+                  <span className="font-mono text-[11px]">
+                    {m.subject} · {m.direction.toUpperCase()} · {m.horizon} · {m.harmonicReference}
+                  </span>
+                  <span className="text-zinc-400">
+                    Matures {new Date(m.matureAt).toLocaleString()}
+                    {m.filingUrl && (
+                      <a
+                        href={m.filingUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ml-2 text-sky-400 hover:underline"
+                      >
+                        Verify →
+                      </a>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* SECTION B: ARISTOTLE VERIFIED RUNTIME */}

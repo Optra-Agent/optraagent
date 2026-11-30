@@ -9,6 +9,7 @@ import {
   normalizeProviderProperties,
 } from "../../lib/aristotle/provider";
 import {
+  isCompiledWasmKernelLoaded,
   kernelAuthorizeBreaker,
   kernelAuthorizeCapitalIsolation,
   kernelAuthorizeDailyServiceBudget,
@@ -115,6 +116,46 @@ describe("Aristotle Provider Normalization & Connectivity", () => {
 });
 
 describe("P1-P5 Deterministic Runtime Kernel Bridge", () => {
+  it("loads compiled Rust WASM artifact and executes P1-P5 via COMPILED_WASM", () => {
+    expect(isCompiledWasmKernelLoaded(REPO_ROOT)).toBe(true);
+    const p1 = kernelAuthorizeBreaker({ breakerActive: true, emergencyPause: false, action: "OPEN" });
+    expect(p1.source).toBe("COMPILED_WASM");
+    expect(p1.allowed).toBe(false);
+    const p2 = kernelAuthorizePositionSize({
+      requestedNotionalAtomic: 10_000_000n,
+      existingExposureAtomic: 0n,
+      maxPositionNotionalAtomic: 50_000_000n,
+      remainingCapacityAtomic: 50_000_000n,
+    });
+    expect(p2.source).toBe("COMPILED_WASM");
+    expect(p2.allowed).toBe(true);
+    const p3 = kernelAuthorizeDailyServiceBudget({
+      spentTodayAtomic: 0n,
+      requestedPaymentAtomic: 20_000n,
+      dailyServiceBudgetAtomic: 100_000n,
+      serviceBalanceAtomic: 100_000n,
+    });
+    expect(p3.source).toBe("COMPILED_WASM");
+    expect(p3.allowed).toBe(true);
+    const p4 = kernelAuthorizePerRequestLimit({
+      requestedPaymentAtomic: 20_000n,
+      perRequestLimitAtomic: 50_000n,
+    });
+    expect(p4.source).toBe("COMPILED_WASM");
+    expect(p4.allowed).toBe(true);
+    const p5 = kernelAuthorizeCapitalIsolation({
+      purpose: "MACHINE_SERVICE_X402",
+      fundingRole: "SERVICE_BUDGET",
+      routingTarget: "X402_FACILITATOR",
+      fundingAccountId: 1001n,
+      serviceBudgetAccountId: 1001n,
+      tradingCapitalAccountId: 2001n,
+      allowTradingCapitalForServices: false,
+    });
+    expect(p5.source).toBe("COMPILED_WASM");
+    expect(p5.allowed).toBe(true);
+  });
+
   it("P1: blocks OPEN when breaker or emergency pause active, never traps EXIT/WITHDRAW", () => {
     expect(kernelAuthorizeBreaker({ breakerActive: true, emergencyPause: false, action: "OPEN" }).allowed).toBe(false);
     expect(kernelAuthorizeBreaker({ breakerActive: false, emergencyPause: true, action: "OPEN" }).allowed).toBe(false);

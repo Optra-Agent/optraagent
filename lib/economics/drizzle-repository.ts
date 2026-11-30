@@ -12,13 +12,13 @@ import {
 import { addAtomic, cmpAtomic, parseUsdgToAtomic, subAtomic } from "./atomic";
 import { evaluateEconomicPolicy } from "./policy-engine";
 import { DEFAULT_SERVICE_PROVIDERS } from "./provider-registry";
+import { canonicalEconomicMandateHash } from "./hash";
 import {
   DEFAULT_ECONOMIC_MANDATE,
   DEFAULT_GLOBAL_CONTROLS,
   DEFAULT_HOUSE_ECONOMIC_MANDATE,
   EconomicMandateSchema,
   ServiceProviderSchema,
-  canonicalEconomicMandateHash,
 } from "./types";
 import type {
   EconomicAuthorizationDecision,

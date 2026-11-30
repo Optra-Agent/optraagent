@@ -10,3 +10,4 @@ test-results/
 .env.local
 
 .venv-aristotle/
+verification-kernels/target/

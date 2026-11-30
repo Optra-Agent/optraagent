@@ -9,9 +9,9 @@ use capital_isolation::{
     authorize_capital_isolation, FundingAccountRole, IsolationDecision, PaymentPurpose,
     RoutingTarget,
 };
-use per_request_limit::{authorize_per_request_limit, PerRequestDecision};
+use per_request_limit::authorize_per_request_limit;
 use position_sizing::{authorize_position_size, PositionSizeStatus, RoundingMode};
-use service_budget::{authorize_daily_service_budget, BudgetDecision};
+use service_budget::authorize_daily_service_budget;
 
 #[no_mangle]
 pub extern "C" fn optra_p1_authorize_breaker(

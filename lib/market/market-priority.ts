@@ -1,4 +1,4 @@
-export const MARKET_PRIORITY_SYMBOLS = ["NVDA", "TSLA", "MSFT", "AMZN", "GOOGL", "META", "AMD", "PLTR"] as const;
+export const MARKET_PRIORITY_SYMBOLS = ["NVDA", "AAPL", "TSLA", "AMZN", "MSFT", "GOOGL", "META", "AMD", "PLTR"] as const;
 
 const marketPriority = new Map<string, number>(MARKET_PRIORITY_SYMBOLS.map((symbol, index) => [symbol, index]));
 const fallbackPriority = MARKET_PRIORITY_SYMBOLS.length;

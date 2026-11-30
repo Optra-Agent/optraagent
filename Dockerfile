@@ -34,6 +34,13 @@ COPY --from=runtime-dependencies --chown=node:node /app/node_modules ./node_modu
 COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/drizzle ./drizzle
+COPY --from=builder --chown=node:node /app/verification-kernels/artifacts ./verification-kernels/artifacts
+COPY --from=builder --chown=node:node /app/verification-kernels/Cargo.toml ./verification-kernels/Cargo.toml
+COPY --from=builder --chown=node:node /app/verification-kernels/src ./verification-kernels/src
+COPY --from=builder --chown=node:node /app/verification-specs ./verification-specs
+COPY --from=builder --chown=node:node /app/aristotle.toml ./aristotle.toml
+COPY --from=builder --chown=node:node /app/python/aristotle_runner.py ./python/aristotle_runner.py
+COPY --from=builder --chown=node:node /app/requirements-aristotle.txt ./requirements-aristotle.txt
 COPY --from=builder --chown=node:node /app/scripts/railway-paper-cron.mjs ./scripts/railway-paper-cron.mjs
 COPY --from=builder --chown=node:node /app/next.config.ts ./next.config.ts
 COPY --from=builder --chown=node:node /app/package.json ./package.json
