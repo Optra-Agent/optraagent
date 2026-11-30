@@ -199,6 +199,7 @@ export function AgentVerificationSection({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [selectedProp, setSelectedProp] = useState<AristotleProperty | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const apiBase =
     mode === "house"
@@ -211,6 +212,7 @@ export function AgentVerificationSection({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as HarmonicState;
       setData(json);
+      setNowMs(Date.now());
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load verification state");
     } finally {
@@ -219,8 +221,28 @@ export function AgentVerificationSection({
   }, [apiBase]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    fetch(apiBase, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return (await res.json()) as HarmonicState;
+      })
+      .then((json) => {
+        if (!active) return;
+        setData(json);
+        setNowMs(Date.now());
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast.error(err instanceof Error ? err.message : "Failed to load verification state");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBase]);
 
   const runAction = async (action: string, payload: Record<string, unknown> = {}, successMsg?: string) => {
     setBusy(action);
@@ -265,7 +287,6 @@ export function AgentVerificationSection({
   const summary = data?.gradingSummary;
   const gradeByDecision = new Map((data?.grades ?? []).map((g) => [g.decisionId, g]));
 
-  const nowMs = Date.now();
   const upcomingMaturities = (summary?.upcomingMaturities ?? []).filter(
     (m) => new Date(m.matureAt).getTime() > nowMs,
   );
