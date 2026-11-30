@@ -1,0 +1,40 @@
+name: OPTRA Production Workers (Harmonic & Aristotle)
+
+on:
+  schedule:
+    # Run every 5 minutes to process Aristotle verification jobs and Harmonic grading/reconciliation
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: optra-production-cron
+  cancel-in-progress: false
+
+jobs:
+  run-workers:
+    name: Trigger Production Workers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run Aristotle Verification Worker
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET not set in GitHub Secrets; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST "https://optraagent.cc/api/cron/aristotle-worker" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Length: 0"
+
+      - name: Run Harmonic Continuous Grading & Reconciliation
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET not set in GitHub Secrets; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST "https://optraagent.cc/api/cron/harmonic-grading" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Length: 0"
