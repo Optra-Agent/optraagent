@@ -152,19 +152,59 @@ export function createPaperHandlers(options: PaperHandlerOptions) {
           }
           if (persistedStrategy.decision.action !== "skip") {
             const { runHarmonicPreActionHook, runHarmonicPostActionGradeHook } = await import("../harmonic/runtime-hook");
-            await runHarmonicPreActionHook({
+            const preAction = await runHarmonicPreActionHook({
               agentId: agent.id,
               decisionId: persistedStrategy.decision.id,
               underlying: agent.recipe.underlyingSymbol,
               strategy: agent.templateId,
               action: persistedStrategy.decision.action,
               recipeHash: agent.recipeHash,
-            }).catch(() => undefined);
+            }).catch(() => null);
             await runHarmonicPostActionGradeHook({
               agentId: agent.id,
               decisionId: persistedStrategy.decision.id,
               ruleCompliance: "PASS",
             }).catch(() => undefined);
+
+            if (options.db) {
+              const { AristotleRepository } = await import("../aristotle/repository");
+              const { verifyRuntimeAttestation } = await import("../aristotle/attestation");
+              const { evaluateActivationVerificationPolicy } = await import("../aristotle/policy");
+              const { OPTRA_RUNTIME_VERSION } = await import("../aristotle/manifest");
+              const { hashCanonical } = await import("../harmonic/crypto");
+
+              const aRepo = new AristotleRepository(options.db);
+              const [policy, proof, attestation] = await Promise.all([
+                aRepo.getPolicyConfig(agent.id),
+                aRepo.findLatestProofForAgent(agent.id),
+                verifyRuntimeAttestation(aRepo, { agentId: agent.id }),
+              ]);
+              const isExitAction = persistedStrategy.decision.action === "close";
+              const gate = evaluateActivationVerificationPolicy({
+                action: isExitAction ? "EXIT" : "OPEN",
+                policy,
+                proof,
+                attestation,
+              });
+
+              await aRepo.saveDecisionEnvelope({
+                decisionId: persistedStrategy.decision.id,
+                agentId: agent.id,
+                agentVersion: "2.0.0",
+                runtimeVersion: OPTRA_RUNTIME_VERSION,
+                recipeHash: agent.recipeHash,
+                strategyMandateHash: hashCanonical(agent.recipe),
+                riskMandateHash: hashCanonical({ allowNakedShortOptions: false }),
+                economicMandateHash: hashCanonical({ allowTradingCapitalForServices: false }),
+                applicableProofIds: gate.applicableProofIds,
+                verificationMode: gate.mode,
+                verificationDecision: gate.decision,
+                harmonicFilingId: preAction?.expectation?.harmonicReference ?? undefined,
+                executionResult: gate.allowed ? persistedStrategy.decision.action.toUpperCase() : "BLOCKED_BY_STRICT_GATE",
+                outcomeGrade: "PENDING",
+                createdAt: new Date().toISOString(),
+              }).catch(() => undefined);
+            }
           }
           return tickResponse(persistedStrategy);
         }

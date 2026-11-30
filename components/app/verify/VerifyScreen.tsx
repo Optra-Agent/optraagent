@@ -61,13 +61,13 @@ const harmonicCapabilities: readonly Capability[] = [
     title: "Harmonic Agent Registry & Pre-Action Expectations",
     label: "Connected",
     tone: "azure",
-    text: "Integrated with https://harmonicagent.solutions/mcp/registry (registered identity: OPTRA Pilot V3). Supports PUBLIC_OPEN filings, SEALED sha256('registry:v1|...') commitments, Decision Tape HARMONIC_* events, and deterministic OptraGrade recording.",
+    text: "Integrated with https://harmonicagent.solutions/mcp/registry (registered identity: OPTRA Pilot V3). Records pre-action expectations, SEALED sha256('registry:v1|...') commitments, and outcome grading independently of formal code proofs.",
   },
   {
-    title: "Critical Boundary Verification (LOCAL_KERNEL vs ARISTOTLE)",
-    label: "Local Kernel",
-    tone: "neutral",
-    text: "Deterministic local invariant checks (P1 Covered Call exposure, P5 Daily Budget cap, P6 Per-Request cap, P7 Capital isolation) are labeled verifier=LOCAL_KERNEL. External ARISTOTLE verdicts are only claimed when returned by Harmonic verify_request.",
+    title: "Harmonic Aristotle Verified Runtime (P1–P5 Rust Kernels)",
+    label: "Aristotle SDK v3.4.0",
+    tone: "azure",
+    text: "Deterministic P1–P5 boundary kernels (Breaker, Position Size, Daily Service Budget, Per-Request Limit, Capital Separation) are packaged with canonical proof-context manifests and verified via aristotlelib with runtime hash attestation and OFF/ADVISORY/STRICT enforcement.",
   },
 ];
 

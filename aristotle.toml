@@ -1,0 +1,31 @@
+# OPTRA Core — Aristotle Formal Verification Configuration
+# Used by `aristotle ci` and OPTRA Verification Manifest generation.
+
+[project]
+name = "optra-verification-kernels"
+root = "verification-kernels"
+
+[requested_properties.P1_OPTRA_BREAKER_001]
+kind = "natural_language"
+file = "verification-kernels/src/breaker.rs"
+property = "In authorize_breaker_action, if breaker_active is true or emergency_pause is true and action is ActionKind::Open, the function never returns BreakerDecision::Allow. For Exit, Settle, EmergencyRecovery, and Withdraw, authorize_breaker_action always returns BreakerDecision::Allow."
+
+[requested_properties.P2_OPTRA_POSITION_001]
+kind = "natural_language"
+file = "verification-kernels/src/position_sizing.rs"
+property = "In authorize_position_size, whenever the returned PositionSizeDecision has status PositionSizeStatus::Allow, authorized_notional_atomic > 0, authorized_notional_atomic <= max_position_notional_atomic, existing_exposure_atomic + authorized_notional_atomic does not overflow u64 and is <= max_position_notional_atomic, and authorized_notional_atomic <= remaining_capacity_atomic."
+
+[requested_properties.P3_OPTRA_BUDGET_001]
+kind = "natural_language"
+file = "verification-kernels/src/service_budget.rs"
+property = "In authorize_daily_service_budget, whenever the function returns BudgetDecision::Allow, requested_payment_atomic > 0, spent_today_atomic + requested_payment_atomic does not overflow u64 and is <= daily_service_budget_atomic, and requested_payment_atomic <= service_balance_atomic."
+
+[requested_properties.P4_OPTRA_LIMIT_001]
+kind = "natural_language"
+file = "verification-kernels/src/per_request_limit.rs"
+property = "In authorize_per_request_limit, whenever the function returns PerRequestDecision::Allow, requested_payment_atomic > 0 and requested_payment_atomic <= per_request_limit_atomic."
+
+[requested_properties.P5_OPTRA_ISOLATION_001]
+kind = "natural_language"
+file = "verification-kernels/src/capital_isolation.rs"
+property = "In authorize_capital_isolation, when purpose is PaymentPurpose::MachineServiceX402, the function never returns IsolationDecision::Allow if allow_trading_capital_for_services is true, funding_role is FundingAccountRole::TradingCapital, funding_account_id == trading_capital_account_id, funding_account_id != service_budget_account_id, service_budget_account_id == trading_capital_account_id, or routing_target != RoutingTarget::X402Facilitator."

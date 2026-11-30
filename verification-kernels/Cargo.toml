@@ -1,0 +1,15 @@
+[package]
+name = "optra-verification-kernels"
+version = "2.0.0"
+edition = "2021"
+description = "Deterministic formal-verification kernels for OPTRA Core critical runtime boundaries (P1-P5)"
+license = "PROPRIETARY"
+
+[lib]
+name = "optra_verification_kernels"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"

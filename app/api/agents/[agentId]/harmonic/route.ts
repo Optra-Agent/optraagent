@@ -6,6 +6,10 @@ import { HarmonicRepository } from "../../../../../lib/harmonic/repository";
 import { HarmonicService } from "../../../../../lib/harmonic/service";
 import { KernelVerificationService } from "../../../../../lib/harmonic/kernels";
 import { hashCanonical } from "../../../../../lib/harmonic/crypto";
+import { AristotleRepository } from "../../../../../lib/aristotle/repository";
+import { verifyRuntimeAttestation } from "../../../../../lib/aristotle/attestation";
+import { AristotleVerificationWorker } from "../../../../../lib/aristotle/worker";
+import { invalidateStaleProofs } from "../../../../../lib/aristotle/invalidation";
 
 export async function GET(
   _req: Request,
@@ -14,14 +18,32 @@ export async function GET(
   const { agentId } = await context.params;
   const db = await getDatabase();
   const repo = new HarmonicRepository(db);
+  const aristotleRepo = new AristotleRepository(db);
 
-  const [binding, policy, expectations, grades, proofs, tapeEvents] = await Promise.all([
+  const [
+    binding,
+    policy,
+    expectations,
+    grades,
+    proofs,
+    tapeEvents,
+    aristotleProofs,
+    aristotleJobs,
+    aristotlePolicy,
+    aristotleAttestation,
+    decisionEnvelopes,
+  ] = await Promise.all([
     repo.getPublicBinding(agentId),
     repo.getVerificationPolicy(agentId),
     repo.listExpectations(agentId, 15),
     repo.listGrades(agentId, 15),
     repo.listProofs(agentId, 5),
     repo.listTapeEvents(agentId, 30),
+    aristotleRepo.listProofs(agentId, 10),
+    aristotleRepo.listJobs(10),
+    aristotleRepo.getPolicyConfig(agentId),
+    verifyRuntimeAttestation(aristotleRepo, { agentId }),
+    aristotleRepo.listDecisionEnvelopes(agentId, 10),
   ]);
 
   return NextResponse.json({
@@ -31,6 +53,14 @@ export async function GET(
     grades,
     proofs,
     tapeEvents,
+    aristotle: {
+      apiKeyConfigured: Boolean(process.env.ARISTOTLE_API_KEY?.trim()),
+      proofs: aristotleProofs,
+      jobs: aristotleJobs,
+      policy: aristotlePolicy,
+      attestation: aristotleAttestation,
+      decisionEnvelopes,
+    },
   });
 }
 
@@ -75,6 +105,49 @@ export async function POST(
         requireProofBeforeActivation: Boolean(body.requireProofBeforeActivation),
       });
       return NextResponse.json({ ok: true, policy });
+    }
+
+    if (action === "aristotleVerify") {
+      const aRepo = new AristotleRepository(db);
+      const worker = new AristotleVerificationWorker(aRepo);
+      const result = await worker.enqueueVerification({
+        clientVerificationId: `agent-${agent.id.slice(0, 8)}-${Date.now()}`,
+        agentId: agent.id,
+        agentVersion: "2.0.0",
+        recipeHash: agent.recipeHash,
+        strategyMandateHash: hashCanonical(agent.recipe),
+        riskMandateHash: hashCanonical({ allowNakedShortOptions: false }),
+        economicMandateHash: hashCanonical({ allowTradingCapitalForServices: false }),
+      });
+      return NextResponse.json({ ok: true, result });
+    }
+
+    if (action === "aristotleUpdatePolicy") {
+      const aRepo = new AristotleRepository(db);
+      const mode =
+        body.mode === "OFF" || body.mode === "ADVISORY" || body.mode === "STRICT"
+          ? body.mode
+          : "ADVISORY";
+      const updated = await aRepo.upsertPolicyConfig({
+        scopeKey: `agent:${agent.id}`,
+        agentId: agent.id,
+        mode,
+        requireRuntimeHashMatch:
+          typeof body.requireRuntimeHashMatch === "boolean"
+            ? body.requireRuntimeHashMatch
+            : undefined,
+        updatedBy: "agent-ui",
+      });
+      return NextResponse.json({ ok: true, policy: updated });
+    }
+
+    if (action === "aristotleInvalidate") {
+      const aRepo = new AristotleRepository(db);
+      const res = await invalidateStaleProofs(aRepo, {
+        agentId: agent.id,
+        reason: "Operator requested proof invalidation",
+      });
+      return NextResponse.json({ ok: true, ...res });
     }
 
     if (action === "verify") {

@@ -1,0 +1,99 @@
+name: Aristotle Formal Verification
+
+on:
+  push:
+    branches: [main, feat/aristotle-verified-runtime]
+    paths:
+      - "verification-kernels/**"
+      - "verification-specs/**"
+      - "aristotle.toml"
+      - ".github/workflows/aristotle-verify.yml"
+  pull_request:
+    paths:
+      - "verification-kernels/**"
+      - "verification-specs/**"
+      - "aristotle.toml"
+  workflow_dispatch:
+    inputs:
+      force_reverify:
+        description: "Force Aristotle reverification even if cached"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  manifest-and-cache:
+    name: Manifest & Proof Cache Check
+    runs-on: ubuntu-latest
+    outputs:
+      proof_context_hash: ${{ steps.manifest.outputs.proof_context_hash }}
+      should_run_aristotle: ${{ steps.cache.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Compute deterministic proof-context hash
+        id: manifest
+        run: |
+          HASH=$(bun -e "import { buildDeterministicProofContext } from './lib/aristotle/manifest'; import { hashCanonical } from './lib/harmonic/crypto'; console.log(hashCanonical(buildDeterministicProofContext({})));")
+          echo "proof_context_hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "Commit=${GITHUB_SHA} RunId=${GITHUB_RUN_ID} ProofContextHash=$HASH"
+      - name: Restore Aristotle proof cache
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: .aristotle-cache
+          key: aristotle-proof-${{ steps.manifest.outputs.proof_context_hash }}
+      - name: Decide whether paid run is needed
+        id: cache
+        run: |
+          if [ "${{ github.event.inputs.force_reverify }}" = "true" ] || [ ! -f ".aristotle-cache/PROVED_${{ steps.manifest.outputs.proof_context_hash }}.json" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  aristotle-verify:
+    name: Aristotle Formal Proof (P1-P5)
+    needs: manifest-and-cache
+    if: >
+      needs.manifest-and-cache.outputs.should_run_aristotle == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned aristotlelib
+        run: pip install -r requirements-aristotle.txt
+      - name: Verify ARISTOTLE_API_KEY availability
+        id: auth
+        env:
+          ARISTOTLE_API_KEY: ${{ secrets.ARISTOTLE_API_KEY }}
+        run: |
+          if [ -z "$ARISTOTLE_API_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "ARISTOTLE_API_KEY secret is not configured; skipping paid verification run."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run Aristotle CI verification
+        if: steps.auth.outputs.configured == 'true'
+        env:
+          ARISTOTLE_API_KEY: ${{ secrets.ARISTOTLE_API_KEY }}
+        run: |
+          aristotle ci
+          mkdir -p .aristotle-cache
+          printf '{"commit":"%s","buildId":"%s","proofContextHash":"%s","verifiedAt":"%s"}\n' \
+            "${GITHUB_SHA}" "${GITHUB_RUN_ID}" "${{ needs.manifest.outputs.proof_context_hash }}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            > ".aristotle-cache/PROVED_${{ needs.manifest.outputs.proof_context_hash }}.json"
+      - name: Save Aristotle proof cache
+        if: steps.auth.outputs.configured == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .aristotle-cache
+          key: aristotle-proof-${{ needs.manifest.outputs.proof_context_hash }}

@@ -1,0 +1,5 @@
+[package]
+name = "optra-refuted-breaker-fixture"
+version = "0.0.1-staging"
+edition = "2021"
+description = "STAGING_FIXTURE_DO_NOT_DEPLOY: Intentionally broken breaker kernel for V3 refutation test"

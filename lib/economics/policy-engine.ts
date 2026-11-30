@@ -1,4 +1,9 @@
 import { assertAtomicString, cmpAtomic, subAtomic } from "./atomic";
+import {
+  kernelAuthorizeCapitalIsolation,
+  kernelAuthorizeDailyServiceBudget,
+  kernelAuthorizePerRequestLimit,
+} from "../aristotle/runtime-bridge";
 import type {
   EconomicAuthorizationDecision,
   EconomicGlobalControls,
@@ -83,8 +88,17 @@ export function evaluateEconomicPolicy(input: PolicyEvaluationInput): EconomicAu
     return deny("MACHINE_SPENDING_DISABLED", "Machine spending is disabled in this agent's Economic Mandate.");
   }
 
-  // 4. Request validity & trading-capital isolation invariant.
-  if (input.mandate.allowTradingCapitalForServices !== false) {
+  // 4. Request validity & trading-capital isolation invariant (P5 kernel).
+  const isolation = kernelAuthorizeCapitalIsolation({
+    purpose: "MACHINE_SERVICE_X402",
+    fundingRole: "SERVICE_BUDGET",
+    routingTarget: "X402_FACILITATOR",
+    fundingAccountId: 1001n,
+    serviceBudgetAccountId: 1001n,
+    tradingCapitalAccountId: 2001n,
+    allowTradingCapitalForServices: input.mandate.allowTradingCapitalForServices !== false,
+  });
+  if (!isolation.allowed) {
     return deny("INVALID_REQUEST", "Trading capital cannot be authorized for machine services.");
   }
   const effectiveAmount = input.request.quotedPriceAtomic ?? input.request.maxPriceAtomic;
@@ -122,25 +136,35 @@ export function evaluateEconomicPolicy(input: PolicyEvaluationInput): EconomicAu
     return deny("CATEGORY_NOT_APPROVED", `Service category ${input.request.category} is not approved in the Economic Mandate.`);
   }
 
-  // 8. Per-request hard cap.
-  if (cmpAtomic(effectiveAmount, input.mandate.perRequestLimitAtomic) > 0) {
+  // 8. Per-request hard cap (P4 kernel).
+  const perRequestCheck = kernelAuthorizePerRequestLimit({
+    requestedPaymentAtomic: parsedAmount,
+    perRequestLimitAtomic: BigInt(input.mandate.perRequestLimitAtomic),
+  });
+  if (!perRequestCheck.allowed) {
     return deny(
       "PER_REQUEST_LIMIT_EXCEEDED",
       `Requested amount (${effectiveAmount} atomic) exceeds per-request limit (${input.mandate.perRequestLimitAtomic} atomic).`,
     );
   }
 
-  // 9. Daily hard cap and isolated Service Budget balance check.
-  if (cmpAtomic(effectiveAmount, remainingDailyBudgetAtomic) > 0) {
+  // 9. Daily hard cap and isolated Service Budget balance check (P3 kernel).
+  const dailyBudgetCheck = kernelAuthorizeDailyServiceBudget({
+    spentTodayAtomic: BigInt(effectiveSpentToday),
+    requestedPaymentAtomic: parsedAmount,
+    dailyServiceBudgetAtomic: BigInt(input.mandate.dailyServiceBudgetAtomic),
+    serviceBalanceAtomic: BigInt(remainingServiceBalanceAtomic),
+  });
+  if (!dailyBudgetCheck.allowed) {
+    if (dailyBudgetCheck.code === 4) {
+      return deny(
+        "DAILY_BUDGET_EXCEEDED",
+        `Insufficient isolated service budget balance (${remainingServiceBalanceAtomic} atomic); trading capital cannot be used.`,
+      );
+    }
     return deny(
       "DAILY_BUDGET_EXCEEDED",
       `Requested amount (${effectiveAmount} atomic) exceeds remaining daily service budget (${remainingDailyBudgetAtomic} atomic).`,
-    );
-  }
-  if (cmpAtomic(effectiveAmount, remainingServiceBalanceAtomic) > 0) {
-    return deny(
-      "DAILY_BUDGET_EXCEEDED",
-      `Insufficient isolated service budget balance (${remainingServiceBalanceAtomic} atomic); trading capital cannot be used.`,
     );
   }
 

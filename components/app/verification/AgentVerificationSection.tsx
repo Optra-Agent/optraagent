@@ -2,6 +2,36 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+type AristotleProperty = {
+  propertyId: string;
+  status: "PROVED" | "REFUTED" | "UNRESOLVED" | "ERROR";
+  assumptions: string[];
+  summary?: string;
+  counterexample?: { summary?: string; artifactRef?: string };
+  evidenceRefs: string[];
+};
+
+type AristotleProof = {
+  id: string;
+  verificationProvider: "HARMONIC_ARISTOTLE";
+  verifier: "ARISTOTLE";
+  verificationManifestId: string;
+  verificationManifestHash: string;
+  proofContextHash: string;
+  runtimeVersion: string;
+  kernelSetVersion: string;
+  resolvedStatus: "PROVED" | "REFUTED" | "UNRESOLVED" | "ERROR";
+  lifecycleStatus: "CURRENT" | "STALE";
+  properties: AristotleProperty[];
+  providerProjectId?: string;
+  providerRunId?: string;
+  providerUrl?: string;
+  requestedAt: string;
+  resolvedAt?: string;
+  staleAt?: string;
+  staleReason?: string;
+};
+
 type HarmonicState = {
   binding: {
     harmonicRegistryId: string | null;
@@ -38,27 +68,77 @@ type HarmonicState = {
     harmonicReference: string | null;
     gradedAt: string;
   }>;
-  proofs: Array<{
-    id: string;
-    status: string;
-    kernelName: string;
-    kernelHash: string;
-    recipeHash: string;
-    codeVersion: string;
-    properties: Array<{ id: string; description: string; status: string }>;
-    assumptions: string[];
-    externalReference: string | null;
-    requestedAt: string;
-  }>;
   tapeEvents: Array<{
     id: string;
     eventType: string;
     status: string;
     reason: string;
     harmonicReference: string | null;
+    externalUrl?: string | null;
     createdAt: string;
   }>;
+  aristotle?: {
+    proofs: AristotleProof[];
+    jobs: Array<{
+      id: string;
+      state: string;
+      providerProjectId: string | null;
+      providerRunId: string | null;
+      lastError: string | null;
+      createdAt: string;
+    }>;
+    policy: {
+      mode: "OFF" | "ADVISORY" | "STRICT";
+      requireRuntimeHashMatch: boolean;
+      pauseVerificationGatedActivation: boolean;
+      disableNewAristotleRuns: boolean;
+    };
+    attestation: {
+      runtimeVersion: string;
+      kernelSetVersion: string;
+      attestationMode: string;
+      compiledArtifactPresent: boolean;
+      executableArtifactSha256: string | null;
+      sourceBundleSha256: string;
+      proofContextHash: string;
+      matchedProofId: string | null;
+      matched: boolean;
+      reason: string;
+      checkedAt: string;
+    };
+    decisionEnvelopes: Array<{
+      decisionId: string;
+      runtimeVersion: string;
+      applicableProofIds: string[];
+      verificationMode: string;
+      verificationDecision: string;
+      harmonicFilingId: string | null;
+      executionResult: string | null;
+      createdAt: string;
+    }>;
+  };
 };
+
+const PROPERTY_TITLES: Record<string, string> = {
+  P1: "Breaker blocks new ENTRY",
+  P2: "Position size respects mandate",
+  P3: "Daily service budget enforced",
+  P4: "Per-request limit enforced",
+  P5: "Capital domains isolated",
+};
+
+function statusBadgeClass(status: string): string {
+  if (status === "PROVED" || status === "MATCH" || status === "CURRENT") {
+    return "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30";
+  }
+  if (status === "REFUTED" || status === "MISMATCH" || status === "ERROR") {
+    return "bg-rose-500/15 text-rose-300 ring-rose-500/30";
+  }
+  if (status === "STALE" || status === "UNRESOLVED") {
+    return "bg-amber-500/15 text-amber-300 ring-amber-500/30";
+  }
+  return "bg-zinc-800 text-zinc-300 ring-zinc-700";
+}
 
 export function AgentVerificationSection({
   agentId,
@@ -73,6 +153,7 @@ export function AgentVerificationSection({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selectedProp, setSelectedProp] = useState<AristotleProperty | null>(null);
 
   const apiBase =
     mode === "house"
@@ -94,30 +175,8 @@ export function AgentVerificationSection({
   }, [apiBase]);
 
   useEffect(() => {
-    let active = true;
-    fetch(apiBase, { cache: "no-store" })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return (await res.json()) as HarmonicState;
-      })
-      .then((json) => {
-        if (active) {
-          setData(json);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Failed to load verification state");
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiBase]);
+    void load();
+  }, [load]);
 
   const runAction = async (action: string, payload: Record<string, unknown> = {}) => {
     setBusy(action);
@@ -141,55 +200,38 @@ export function AgentVerificationSection({
   if (loading) {
     return (
       <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-6 text-sm text-zinc-400">
-        Loading Harmonic verification state...
+        Loading Harmonic Agent &amp; Aristotle verification state...
       </div>
     );
   }
 
   const binding = data?.binding;
-  const latestProof = data?.proofs?.[0];
   const latestExpectation = data?.expectations?.[0];
   const latestGrade = data?.grades?.[0];
   const isRegistered = binding?.registrationStatus === "REGISTERED";
 
+  const aristotle = data?.aristotle;
+  const latestAristotleProof = aristotle?.proofs?.[0] ?? null;
+  const activeJob = aristotle?.jobs?.[0] ?? null;
+  const attestation = aristotle?.attestation;
+  const policyMode = aristotle?.policy?.mode ?? "ADVISORY";
+  const provedCount = latestAristotleProof
+    ? latestAristotleProof.properties.filter((p) => p.status === "PROVED").length
+    : 0;
+
   return (
-    <section className="space-y-4 rounded-xl border border-zinc-800 bg-zinc-950/70 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="space-y-6 rounded-xl border border-zinc-800 bg-zinc-950/70 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
         <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-400">
+            Harmonic Integration v2
+          </p>
           <h3 className="text-base font-semibold text-zinc-100">
-            Harmonic Agent Verification &amp; Registry
+            Dual-Rail Verification: Behavioral Evidence &amp; Formal Proof
           </h3>
           <p className="text-xs text-zinc-400">
-            Pre-action expectations, sealed commitments, and machine-verified critical boundaries.
+            Harmonic Agent records pre-action expectations and outcomes. Harmonic Aristotle formally verifies critical deterministic runtime kernels.
           </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!isRegistered && (
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void runAction("register", { name: agentName })}
-              className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30 disabled:opacity-50"
-            >
-              {busy === "register" ? "Registering..." : "Register on Harmonic"}
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => void runAction("file")}
-            className="rounded-lg bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-300 ring-1 ring-violet-500/40 hover:bg-violet-500/30 disabled:opacity-50"
-          >
-            {busy === "file" ? "Filing..." : "File Expectation"}
-          </button>
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => void runAction("verify")}
-            className="rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-300 ring-1 ring-sky-500/40 hover:bg-sky-500/30 disabled:opacity-50"
-          >
-            {busy === "verify" ? "Verifying..." : "Verify Critical Kernels"}
-          </button>
         </div>
       </div>
 
@@ -199,117 +241,324 @@ export function AgentVerificationSection({
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-3">
-          <div className="text-[11px] uppercase tracking-wider text-zinc-500">Harmonic Agent</div>
-          <div className="mt-1 text-sm font-medium text-zinc-100">
-            {isRegistered ? "Connected" : "Not Connected"}
+      {/* SECTION A: HARMONIC AGENT */}
+      <div className="space-y-3 rounded-xl border border-zinc-800/90 bg-zinc-900/30 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+              Section A · Harmonic Agent (Behavioral Evidence)
+            </div>
+            <p className="text-xs text-zinc-500">
+              External registry identity, pre-action expectation filings, and outcome grading.
+            </p>
           </div>
-          <div className="mt-0.5 truncate text-xs text-zinc-400">
-            {binding?.harmonicIdentity ?? "Unregistered"}
+          <div className="flex flex-wrap items-center gap-2">
+            {!isRegistered && (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void runAction("register", { name: agentName })}
+                className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30 disabled:opacity-50"
+              >
+                {busy === "register" ? "Registering..." : "Register on Harmonic"}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void runAction("file")}
+              className="rounded-lg bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-300 ring-1 ring-violet-500/40 hover:bg-violet-500/30 disabled:opacity-50"
+            >
+              {busy === "file" ? "Filing..." : "File Expectation"}
+            </button>
           </div>
         </div>
 
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-3">
-          <div className="text-[11px] uppercase tracking-wider text-zinc-500">Filing Mode</div>
-          <div className="mt-1 text-sm font-medium text-zinc-100">
-            {data?.policy.filingMode ?? "PUBLIC_OPEN"}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Registry</div>
+            <div className="mt-1 text-sm font-medium text-zinc-100">
+              {isRegistered ? "REGISTERED" : binding?.registrationStatus ?? "UNREGISTERED"}
+            </div>
+            <div className="mt-0.5 truncate font-mono text-xs text-zinc-400">
+              {binding?.harmonicRegistryId ?? binding?.harmonicIdentity ?? "No external ID"}
+            </div>
           </div>
-          <div className="mt-0.5 text-xs text-zinc-400">
-            {latestExpectation
-              ? `Last: ${latestExpectation.status} (${latestExpectation.underlying})`
-              : "No expectations filed yet"}
-          </div>
-        </div>
 
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-3">
-          <div className="text-[11px] uppercase tracking-wider text-zinc-500">Latest Grade</div>
-          <div className="mt-1 text-sm font-medium text-zinc-100">
-            {latestGrade ? latestGrade.expectationOutcome : "NONE"}
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Latest Expectation</div>
+            <div className="mt-1 text-sm font-medium text-zinc-100">
+              {latestExpectation ? latestExpectation.status : "NONE"}
+            </div>
+            <div className="mt-0.5 text-xs text-zinc-400">
+              {latestExpectation
+                ? `${latestExpectation.filingMode} · ${latestExpectation.underlying}`
+                : "No expectations filed"}
+            </div>
           </div>
-          <div className="mt-0.5 text-xs text-zinc-400">
-            {latestGrade ? `Rules: ${latestGrade.ruleCompliance}` : "Awaiting graded action"}
-          </div>
-        </div>
 
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/50 p-3">
-          <div className="text-[11px] uppercase tracking-wider text-zinc-500">Proof Status</div>
-          <div className="mt-1 text-sm font-medium text-zinc-100">
-            {latestProof ? latestProof.status : "NOT REQUESTED"}
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Filing Reference</div>
+            <div className="mt-1 truncate font-mono text-xs font-medium text-emerald-300">
+              {latestExpectation?.harmonicReference ?? "—"}
+            </div>
+            {latestExpectation?.externalUrl ? (
+              <a
+                href={latestExpectation.externalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-0.5 inline-block text-xs text-sky-400 hover:underline"
+              >
+                Inspect filing →
+              </a>
+            ) : (
+              <div className="mt-0.5 text-xs text-zinc-500">Awaiting filing</div>
+            )}
           </div>
-          <div className="mt-0.5 text-xs text-zinc-400">
-            {latestProof?.status === "PROVED"
-              ? latestProof.externalReference
-                ? "External Aristotle verdict (ARISTOTLE)"
-                : "Local deterministic kernel check (LOCAL_KERNEL)"
-              : latestProof?.status === "STALE"
-                ? "Proof stale after code/config change"
-                : latestProof?.status === "REFUTED"
-                  ? "Property refuted"
-                  : "Verification not yet run"}
+
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Outcome &amp; Grade</div>
+            <div className="mt-1 text-sm font-medium text-zinc-100">
+              {latestGrade ? latestGrade.expectationOutcome : "NONE"}
+            </div>
+            <div className="mt-0.5 text-xs text-zinc-400">
+              {latestGrade ? `Compliance: ${latestGrade.ruleCompliance}` : "Awaiting graded action"}
+            </div>
           </div>
         </div>
       </div>
 
-      {latestProof && (
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-4 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-zinc-200">
-              Verified Kernel: {latestProof.kernelName} ({latestProof.codeVersion})
-            </span>
-            <span className="font-mono text-[11px] text-zinc-400">
-              {latestProof.kernelHash.slice(0, 22)}...
-            </span>
+      {/* SECTION B: ARISTOTLE VERIFIED RUNTIME */}
+      <div className="space-y-4 rounded-xl border border-orange-500/25 bg-zinc-900/35 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-orange-400">
+              Section B · Aristotle Verified Runtime (Formal Proof)
+            </div>
+            <p className="text-xs text-zinc-500">
+              Machine-checked formal verification of deterministic P1–P5 boundary kernels under stated assumptions.
+            </p>
           </div>
-          <ul className="mt-2 space-y-1">
-            {latestProof.properties.map((p) => (
-              <li key={p.id} className="flex items-center justify-between text-zinc-300">
-                <span>
-                  <strong className="text-zinc-100">{p.id}</strong>: {p.description}
-                </span>
-                <span
-                  className={
-                    p.status === "PROVED" ? "text-emerald-400" : "text-rose-400"
-                  }
-                >
-                  {p.status}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {latestExpectation?.harmonicReference && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-4 py-2.5 text-xs">
-          <span className="text-zinc-300">
-            External Harmonic Reference:{" "}
-            <code className="font-mono text-emerald-300">
-              {latestExpectation.harmonicReference}
-            </code>
-          </span>
-          {latestExpectation.externalUrl && (
-            <a
-              href={latestExpectation.externalUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="text-sky-400 hover:underline"
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Aristotle Verification Policy Mode"
+              value={policyMode}
+              disabled={busy !== null}
+              onChange={(e) =>
+                void runAction("aristotleUpdatePolicy", { mode: e.target.value })
+              }
+              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200"
             >
-              Inspect on Harmonic Registry →
-            </a>
-          )}
+              <option value="OFF">Policy: OFF</option>
+              <option value="ADVISORY">Policy: ADVISORY</option>
+              <option value="STRICT">Policy: STRICT</option>
+            </select>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void runAction("aristotleVerify")}
+              className="rounded-lg bg-orange-500/20 px-3 py-1.5 text-xs font-medium text-orange-300 ring-1 ring-orange-500/40 hover:bg-orange-500/30 disabled:opacity-50"
+            >
+              {busy === "aristotleVerify" ? "Queuing..." : "Request Aristotle Verification"}
+            </button>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void runAction("aristotleInvalidate")}
+              className="rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 ring-1 ring-zinc-700 hover:bg-zinc-700 disabled:opacity-50"
+            >
+              Mark Stale
+            </button>
+          </div>
         </div>
-      )}
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Verification State</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(
+                  latestAristotleProof?.resolvedStatus ?? "NOT_VERIFIED",
+                )}`}
+              >
+                {latestAristotleProof ? latestAristotleProof.resolvedStatus : "NOT VERIFIED"}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-zinc-500">
+              {activeJob ? `Worker: ${activeJob.state}` : "No queued job"}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Lifecycle</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(
+                  latestAristotleProof?.lifecycleStatus ?? "NONE",
+                )}`}
+              >
+                {latestAristotleProof ? latestAristotleProof.lifecycleStatus : "NONE"}
+              </span>
+            </div>
+            <div className="mt-1 text-[11px] text-zinc-500">
+              {latestAristotleProof?.resolvedAt
+                ? `Verified ${new Date(latestAristotleProof.resolvedAt).toLocaleDateString()}`
+                : "Awaiting external run"}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Runtime &amp; Kernel Set</div>
+            <div className="mt-1 font-mono text-xs font-medium text-zinc-100">
+              {attestation?.runtimeVersion ?? "optra.runtime.v3"}
+            </div>
+            <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
+              {attestation?.kernelSetVersion ?? "optra.kernels.v2"}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Runtime Hash</div>
+            <div className="mt-1">
+              <span
+                className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(
+                  attestation?.matched ? "MATCH" : "MISMATCH",
+                )}`}
+              >
+                {attestation?.matched ? "MATCH" : "MISMATCH"}
+              </span>
+            </div>
+            <div className="mt-1 truncate font-mono text-[11px] text-zinc-400">
+              {attestation?.proofContextHash.slice(0, 16) ?? "—"}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Critical Properties</div>
+            <div className="mt-1 text-sm font-semibold text-zinc-100">
+              {latestAristotleProof ? `${provedCount} / ${latestAristotleProof.properties.length} PROVED` : "0 / 5 PROVED"}
+            </div>
+            <div className="mt-0.5 text-[11px] text-zinc-400">
+              {attestation?.compiledArtifactPresent ? "Compiled WASM attested" : "Source bundle hashed"}
+            </div>
+          </div>
+        </div>
+
+        {/* Property Table */}
+        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
+          <div className="mb-2 flex items-center justify-between text-xs font-medium text-zinc-200">
+            <span>Critical Boundary Properties (P1–P5)</span>
+            {latestAristotleProof?.providerUrl && (
+              <a
+                href={latestAristotleProof.providerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-orange-400 hover:underline"
+              >
+                Provider Evidence ({latestAristotleProof.providerProjectId?.slice(0, 8)}) →
+              </a>
+            )}
+          </div>
+          <div className="divide-y divide-zinc-800/70 text-xs">
+            {["P1", "P2", "P3", "P4", "P5"].map((pid) => {
+              const prop = latestAristotleProof?.properties.find((p) => p.propertyId === pid);
+              const status = prop?.status ?? "UNVERIFIED";
+              return (
+                <div key={pid} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div>
+                    <span className="font-mono font-semibold text-zinc-100">{pid}</span>
+                    <span className="ml-2 text-zinc-300">{PROPERTY_TITLES[pid]}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {prop && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProp(selectedProp?.propertyId === pid ? null : prop)}
+                        className="text-[11px] text-zinc-400 underline hover:text-zinc-200"
+                      >
+                        {selectedProp?.propertyId === pid ? "Hide details" : "Inspect"}
+                      </button>
+                    )}
+                    <span className={`rounded px-2 py-0.5 font-mono text-[11px] ring-1 ${statusBadgeClass(status)}`}>
+                      {status}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Selected Property Detail & Counterexample Inspection */}
+        {selectedProp && (
+          <div className="rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-xs space-y-2">
+            <div className="flex items-center justify-between">
+              <strong className="text-zinc-100">
+                {selectedProp.propertyId} — {PROPERTY_TITLES[selectedProp.propertyId]}
+              </strong>
+              <span className={`rounded px-2 py-0.5 font-mono text-[11px] ring-1 ${statusBadgeClass(selectedProp.status)}`}>
+                {selectedProp.status}
+              </span>
+            </div>
+            {selectedProp.summary && <p className="text-zinc-300">{selectedProp.summary}</p>}
+            {selectedProp.assumptions.length > 0 && (
+              <div>
+                <div className="text-[11px] uppercase text-zinc-500">Assumptions</div>
+                <ul className="mt-1 list-disc pl-4 text-zinc-400">
+                  {selectedProp.assumptions.map((a) => (
+                    <li key={a}>{a}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {selectedProp.counterexample && (
+              <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-rose-200">
+                <div className="font-semibold">Counterexample / Refutation Evidence</div>
+                <p className="mt-0.5">{selectedProp.counterexample.summary}</p>
+                {selectedProp.counterexample.artifactRef && (
+                  <div className="mt-1 font-mono text-[11px]">
+                    Artifact: {selectedProp.counterexample.artifactRef}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Unified Decision Envelopes */}
+        {aristotle?.decisionEnvelopes && aristotle.decisionEnvelopes.length > 0 && (
+          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3 text-xs">
+            <div className="mb-2 font-medium text-zinc-200">
+              Unified Decision Envelopes ({aristotle.decisionEnvelopes.length})
+            </div>
+            <div className="space-y-1.5">
+              {aristotle.decisionEnvelopes.slice(0, 5).map((env) => (
+                <div key={env.decisionId} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
+                  <span className="font-mono text-[11px]">
+                    {env.decisionId.slice(0, 18)} · {env.verificationMode}:{env.verificationDecision}
+                    {env.harmonicFilingId ? ` · Filing ${env.harmonicFilingId}` : ""}
+                  </span>
+                  <span className="text-zinc-400">
+                    Proofs: {env.applicableProofIds.length} · {env.executionResult ?? "RECORDED"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* OPTRA TAPE */}
       {data?.tapeEvents && data.tapeEvents.length > 0 && (
         <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-4 text-xs">
           <div className="mb-2 font-medium text-zinc-200">
-            Harmonic Decision Tape ({data.tapeEvents.length})
+            OPTRA Verification &amp; Harmonic Tape ({data.tapeEvents.length})
           </div>
           <ul className="space-y-1.5">
-            {data.tapeEvents.slice(0, 8).map((ev) => (
+            {data.tapeEvents.slice(0, 10).map((ev) => (
               <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
                 <span>
-                  <code className="font-mono text-[11px] text-emerald-300">{ev.eventType}</code>{" "}
+                  <code className="font-mono text-[11px] text-orange-300">{ev.eventType}</code>{" "}
                   — {ev.reason}
                 </span>
                 <span className="text-[11px] text-zinc-500">

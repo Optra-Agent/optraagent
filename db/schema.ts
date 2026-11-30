@@ -798,3 +798,128 @@ export const networkPositions = pgTable("network_positions", {
 }, (table) => [
   index("network_positions_alloc_idx").on(table.allocationId),
 ]);
+
+// ============================================================================
+// Harmonic Integration v2 — Aristotle Verified Runtime (V1–V10)
+// ============================================================================
+
+export const aristotleVerificationManifests = pgTable("aristotle_verification_manifests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  agentVersion: varchar("agent_version", { length: 64 }),
+  runtimeVersion: varchar("runtime_version", { length: 64 }).notNull(),
+  kernelSetVersion: varchar("kernel_set_version", { length: 64 }).notNull(),
+  proofContextHash: varchar("proof_context_hash", { length: 71 }).notNull(),
+  manifestRecordHash: varchar("manifest_record_hash", { length: 71 }).notNull(),
+  manifestPayload: jsonb("manifest_payload").$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("aristotle_manifests_context_idx").on(table.proofContextHash),
+  index("aristotle_manifests_agent_idx").on(table.agentId, table.createdAt),
+]);
+
+export const aristotleVerificationJobs = pgTable("aristotle_verification_jobs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  clientVerificationId: varchar("client_verification_id", { length: 128 }).notNull(),
+  manifestId: uuid("manifest_id").notNull().references(() => aristotleVerificationManifests.id, { onDelete: "cascade" }),
+  proofContextHash: varchar("proof_context_hash", { length: 71 }).notNull(),
+  agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  state: varchar("state", { length: 32 }).notNull().default("MANIFEST_CREATED"),
+  providerProjectId: varchar("provider_project_id", { length: 128 }),
+  providerRunId: varchar("provider_run_id", { length: 128 }),
+  providerUrl: text("provider_url"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(5),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  lockedAt: timestamp("locked_at", { withTimezone: true }),
+  lockedBy: varchar("locked_by", { length: 128 }),
+  lastError: text("last_error"),
+  isRefutationFixture: boolean("is_refutation_fixture").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("aristotle_jobs_client_id_idx").on(table.clientVerificationId),
+  index("aristotle_jobs_context_state_idx").on(table.proofContextHash, table.state),
+  index("aristotle_jobs_next_attempt_idx").on(table.state, table.nextAttemptAt),
+]);
+
+export const aristotleProofArtifacts = pgTable("aristotle_proof_artifacts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  verificationProvider: varchar("verification_provider", { length: 32 }).notNull().default("HARMONIC_ARISTOTLE"),
+  verifier: varchar("verifier", { length: 32 }).notNull().default("ARISTOTLE"),
+  manifestId: uuid("manifest_id").notNull().references(() => aristotleVerificationManifests.id, { onDelete: "cascade" }),
+  proofContextHash: varchar("proof_context_hash", { length: 71 }).notNull(),
+  manifestRecordHash: varchar("manifest_record_hash", { length: 71 }).notNull(),
+  agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  agentVersion: varchar("agent_version", { length: 64 }),
+  runtimeVersion: varchar("runtime_version", { length: 64 }).notNull(),
+  kernelSetVersion: varchar("kernel_set_version", { length: 64 }).notNull(),
+  executableArtifactSha256: varchar("executable_artifact_sha256", { length: 71 }),
+  resolvedStatus: varchar("resolved_status", { length: 24 }).notNull(),
+  lifecycleStatus: varchar("lifecycle_status", { length: 16 }).notNull().default("CURRENT"),
+  properties: jsonb("properties").$type<Array<{
+    propertyId: string;
+    status: "PROVED" | "REFUTED" | "UNRESOLVED" | "ERROR";
+    assumptions: string[];
+    summary?: string;
+    counterexample?: { summary?: string; artifactRef?: string };
+    evidenceRefs: string[];
+  }>>().notNull().default([]),
+  providerProjectId: varchar("provider_project_id", { length: 128 }),
+  providerRunId: varchar("provider_run_id", { length: 128 }),
+  providerUrl: text("provider_url"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  staleAt: timestamp("stale_at", { withTimezone: true }),
+  staleReason: text("stale_reason"),
+}, (table) => [
+  index("aristotle_proofs_context_idx").on(table.proofContextHash, table.lifecycleStatus),
+  index("aristotle_proofs_agent_idx").on(table.agentId, table.requestedAt),
+]);
+
+export const aristotlePolicyConfigs = pgTable("aristotle_policy_configs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  scopeKey: varchar("scope_key", { length: 64 }).notNull(),
+  agentId: uuid("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+  mode: varchar("mode", { length: 16 }).notNull().default("ADVISORY"),
+  requiredPropertyIds: jsonb("required_property_ids").$type<string[]>().notNull().default(["P1", "P2", "P3", "P4", "P5"]),
+  allowUnresolved: boolean("allow_unresolved").notNull().default(false),
+  allowStale: boolean("allow_stale").notNull().default(false),
+  blockActivationOnRefuted: boolean("block_activation_on_refuted").notNull().default(true),
+  blockActivationOnError: boolean("block_activation_on_error").notNull().default(true),
+  requireRuntimeHashMatch: boolean("require_runtime_hash_match").notNull().default(true),
+  pauseVerificationGatedActivation: boolean("pause_verification_gated_activation").notNull().default(false),
+  disableNewAristotleRuns: boolean("disable_new_aristotle_runs").notNull().default(false),
+  allowExistingCurrentProofs: boolean("allow_existing_current_proofs").notNull().default(true),
+  updatedBy: varchar("updated_by", { length: 128 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("aristotle_policy_scope_idx").on(table.scopeKey),
+]);
+
+export const aristotleDecisionEnvelopes = pgTable("aristotle_decision_envelopes", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  decisionId: varchar("decision_id", { length: 256 }).notNull(),
+  agentId: uuid("agent_id").notNull().references(() => agents.id, { onDelete: "cascade" }),
+  agentVersion: varchar("agent_version", { length: 64 }).notNull(),
+  runtimeVersion: varchar("runtime_version", { length: 64 }).notNull(),
+  recipeHash: varchar("recipe_hash", { length: 71 }).notNull(),
+  strategyMandateHash: varchar("strategy_mandate_hash", { length: 71 }).notNull(),
+  riskMandateHash: varchar("risk_mandate_hash", { length: 71 }).notNull(),
+  economicMandateHash: varchar("economic_mandate_hash", { length: 71 }).notNull(),
+  applicableProofIds: jsonb("applicable_proof_ids").$type<string[]>().notNull().default([]),
+  verificationMode: varchar("verification_mode", { length: 16 }).notNull(),
+  verificationDecision: varchar("verification_decision", { length: 24 }).notNull(),
+  x402PaymentId: varchar("x402_payment_id", { length: 128 }),
+  x402TxHash: varchar("x402_tx_hash", { length: 128 }),
+  harmonicAgentId: varchar("harmonic_agent_id", { length: 128 }),
+  harmonicFilingId: varchar("harmonic_filing_id", { length: 128 }),
+  callputOrderId: varchar("callput_order_id", { length: 128 }),
+  executionResult: varchar("execution_result", { length: 32 }),
+  outcomeGrade: varchar("outcome_grade", { length: 32 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("aristotle_envelopes_decision_idx").on(table.decisionId),
+  index("aristotle_envelopes_agent_idx").on(table.agentId, table.createdAt),
+]);

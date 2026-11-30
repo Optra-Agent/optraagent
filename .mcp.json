@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "aristotle": {
+      "url": "https://aristotle.harmonic.fun/mcp",
+      "headers": {
+        "Authorization": "Bearer ${ARISTOTLE_API_KEY}"
+      }
+    }
+  }
+}
