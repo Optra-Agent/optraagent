@@ -1,6 +1,43 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Toaster, toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { AssetLogo } from "../market/AssetLogo";
 
 type AristotleProperty = {
   propertyId: string;
@@ -128,38 +165,25 @@ type HarmonicState = {
       reason: string;
       checkedAt: string;
     };
-    decisionEnvelopes: Array<{
-      decisionId: string;
-      runtimeVersion: string;
-      applicableProofIds: string[];
-      verificationMode: string;
-      verificationDecision: string;
-      harmonicFilingId: string | null;
-      executionResult: string | null;
-      createdAt: string;
-    }>;
   };
 };
 
-const PROPERTY_TITLES: Record<string, string> = {
-  P1: "Breaker blocks new ENTRY",
-  P2: "Position size respects mandate",
-  P3: "Daily service budget enforced",
-  P4: "Per-request limit enforced",
-  P5: "Capital domains isolated",
+const PROPERTY_META: Record<string, { title: string; kernel: string }> = {
+  P1: { title: "Breaker blocks new ENTRY", kernel: "verification-kernels/src/breaker.rs" },
+  P2: { title: "Position size respects mandate", kernel: "verification-kernels/src/position_sizing.rs" },
+  P3: { title: "Daily service budget enforced", kernel: "verification-kernels/src/service_budget.rs" },
+  P4: { title: "Per-request limit enforced", kernel: "verification-kernels/src/per_request_limit.rs" },
+  P5: { title: "Capital domains isolated", kernel: "verification-kernels/src/capital_isolation.rs" },
 };
 
-function statusBadgeClass(status: string): string {
-  if (status === "PROVED" || status === "MATCH" || status === "CURRENT") {
-    return "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30";
+function badgeVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "PROVED" || status === "MATCH" || status === "CURRENT" || status === "CORRECT") {
+    return "default";
   }
-  if (status === "REFUTED" || status === "MISMATCH" || status === "ERROR") {
-    return "bg-rose-500/15 text-rose-300 ring-rose-500/30";
+  if (status === "REFUTED" || status === "MISMATCH" || status === "ERROR" || status === "INCORRECT") {
+    return "destructive";
   }
-  if (status === "STALE" || status === "UNRESOLVED") {
-    return "bg-amber-500/15 text-amber-300 ring-amber-500/30";
-  }
-  return "bg-zinc-800 text-zinc-300 ring-zinc-700";
+  return "secondary";
 }
 
 export function AgentVerificationSection({
@@ -174,7 +198,6 @@ export function AgentVerificationSection({
   const [data, setData] = useState<HarmonicState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [selectedProp, setSelectedProp] = useState<AristotleProperty | null>(null);
 
   const apiBase =
@@ -188,9 +211,8 @@ export function AgentVerificationSection({
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as HarmonicState;
       setData(json);
-      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load verification state");
+      toast.error(err instanceof Error ? err.message : "Failed to load verification state");
     } finally {
       setLoading(false);
     }
@@ -200,20 +222,24 @@ export function AgentVerificationSection({
     void load();
   }, [load]);
 
-  const runAction = async (action: string, payload: Record<string, unknown> = {}) => {
+  const runAction = async (action: string, payload: Record<string, unknown> = {}, successMsg?: string) => {
     setBusy(action);
-    setError(null);
     try {
       const res = await fetch(apiBase, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, ...payload }),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as { error?: string; reconciled?: { checked: number; graded: number } };
       if (!res.ok) throw new Error(json.error ?? `Action ${action} failed`);
       await load();
+      if (action === "reconcile" && json.reconciled) {
+        toast.success(`Reconciled ${json.reconciled.checked} filings (${json.reconciled.graded} newly graded)`);
+      } else {
+        toast.success(successMsg ?? `${action} completed`);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Action failed");
+      toast.error(err instanceof Error ? err.message : "Action failed");
     } finally {
       setBusy(null);
     }
@@ -221,424 +247,439 @@ export function AgentVerificationSection({
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-6 text-sm text-zinc-400">
-        Loading Harmonic Agent &amp; Aristotle verification state...
-      </div>
+      <Card className="border-zinc-800 bg-zinc-950/70">
+        <CardHeader>
+          <Skeleton className="h-5 w-64" />
+          <Skeleton className="h-4 w-96" />
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-32 w-full" />
+        </CardContent>
+      </Card>
     );
   }
 
   const binding = data?.binding;
-  const latestExpectation = data?.expectations?.[0];
-  const latestGrade = data?.grades?.[0];
   const isRegistered = binding?.registrationStatus === "REGISTERED";
+  const summary = data?.gradingSummary;
+  const gradeByDecision = new Map((data?.grades ?? []).map((g) => [g.decisionId, g]));
+
+  const nowMs = Date.now();
+  const upcomingMaturities = (summary?.upcomingMaturities ?? []).filter(
+    (m) => new Date(m.matureAt).getTime() > nowMs,
+  );
+  const overdueMaturities = (summary?.upcomingMaturities ?? []).filter(
+    (m) => new Date(m.matureAt).getTime() <= nowMs,
+  );
 
   const aristotle = data?.aristotle;
-  const latestAristotleProof = aristotle?.proofs?.[0] ?? null;
-  const activeJob = aristotle?.jobs?.[0] ?? null;
+  const currentProof =
+    aristotle?.proofs.find((p) => p.lifecycleStatus === "CURRENT" && p.resolvedStatus === "PROVED") ??
+    aristotle?.proofs[0] ??
+    null;
+  const refutationProof =
+    aristotle?.proofs.find((p) => p.resolvedStatus === "REFUTED") ?? null;
   const attestation = aristotle?.attestation;
   const policyMode = aristotle?.policy?.mode ?? "ADVISORY";
-  const provedCount = latestAristotleProof
-    ? latestAristotleProof.properties.filter((p) => p.status === "PROVED").length
+  const provedCount = currentProof
+    ? currentProof.properties.filter((p) => p.status === "PROVED").length
     : 0;
+  const hashDisplay = !currentProof
+    ? "NOT VERIFIED"
+    : attestation?.matched
+      ? "MATCH"
+      : "MISMATCH";
 
   return (
-    <section className="space-y-6 rounded-xl border border-zinc-800 bg-zinc-950/70 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 pb-4">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-400">
-            Harmonic Integration v2
-          </p>
-          <h3 className="text-base font-semibold text-zinc-100">
-            Dual-Rail Verification: Behavioral Evidence &amp; Formal Proof
-          </h3>
-          <p className="text-xs text-zinc-400">
-            Harmonic Agent records pre-action expectations and outcomes. Harmonic Aristotle formally verifies critical deterministic runtime kernels.
-          </p>
-        </div>
-      </div>
-
-      {error && (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-          {error}
-        </div>
-      )}
-
-      {/* SECTION A: HARMONIC AGENT */}
-      <div className="space-y-3 rounded-xl border border-zinc-800/90 bg-zinc-900/30 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-              Section A · Harmonic Agent (Behavioral Evidence)
+    <TooltipProvider>
+      <Toaster theme="dark" position="bottom-right" />
+      <Card className="border-zinc-800 bg-zinc-950/70">
+        <CardHeader className="border-b border-zinc-800/80 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-400">
+                Harmonic Integration v2
+              </p>
+              <CardTitle className="text-base text-zinc-100">
+                Dual-Rail Verification: Behavioral Evidence &amp; Formal Proof
+              </CardTitle>
+              <CardDescription className="text-xs text-zinc-400">
+                Harmonic Agent records pre-action expectations &amp; outcomes. Harmonic Aristotle formally proves P1–P5 runtime kernels.
+              </CardDescription>
             </div>
-            <p className="text-xs text-zinc-500">
-              External registry identity, pre-action expectation filings, and outcome grading.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {!isRegistered && (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void runAction("register", { name: agentName })}
-                className="rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/40 hover:bg-emerald-500/30 disabled:opacity-50"
-              >
-                {busy === "register" ? "Registering..." : "Register on Harmonic"}
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void runAction("file")}
-              className="rounded-lg bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-300 ring-1 ring-violet-500/40 hover:bg-violet-500/30 disabled:opacity-50"
-            >
-              {busy === "file" ? "Filing..." : "File Expectation"}
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void runAction("reconcile")}
-              className="rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 ring-1 ring-zinc-700 hover:bg-zinc-700 disabled:opacity-50"
-            >
-              {busy === "reconcile" ? "Reconciling..." : "Reconcile Grades"}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Registry</div>
-            <div className="mt-1 text-sm font-medium text-zinc-100">
-              {isRegistered ? "REGISTERED" : binding?.registrationStatus ?? "UNREGISTERED"}
-            </div>
-            <div className="mt-0.5 truncate font-mono text-xs text-zinc-400">
-              {binding?.harmonicRegistryId ?? binding?.harmonicIdentity ?? "No external ID"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Latest Expectation</div>
-            <div className="mt-1 text-sm font-medium text-zinc-100">
-              {latestExpectation ? latestExpectation.status : "NONE"}
-            </div>
-            <div className="mt-0.5 text-xs text-zinc-400">
-              {latestExpectation
-                ? `${latestExpectation.filingMode} · ${latestExpectation.underlying}`
-                : "No expectations filed"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Filing Reference</div>
-            <div className="mt-1 truncate font-mono text-xs font-medium text-emerald-300">
-              {latestExpectation?.harmonicReference ?? "—"}
-            </div>
-            {latestExpectation?.externalUrl ? (
-              <a
-                href={latestExpectation.externalUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-0.5 inline-block text-xs text-sky-400 hover:underline"
-              >
-                Inspect filing →
-              </a>
-            ) : (
-              <div className="mt-0.5 text-xs text-zinc-500">Awaiting filing</div>
-            )}
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Outcome &amp; Rank Progress</div>
-            <div className="mt-1 text-sm font-medium text-zinc-100">
-              {data?.gradingSummary
-                ? `${data.gradingSummary.correctCount}/${data.gradingSummary.totalGraded} (${data.gradingSummary.accuracyPct ?? 0}%)`
-                : latestGrade
-                  ? latestGrade.expectationOutcome
-                  : "NONE"}
-            </div>
-            <div className="mt-0.5 text-xs text-zinc-400">
-              {data?.gradingSummary
-                ? data.gradingSummary.rankingEligible
-                  ? "Rank-eligible (≥30 graded)"
-                  : `${data.gradingSummary.remainingToRankThreshold} more graded to rank (30 min)`
-                : latestGrade
-                  ? `Compliance: ${latestGrade.ruleCompliance}`
-                  : "Awaiting graded action"}
-            </div>
-          </div>
-        </div>
-
-        {data?.gradingSummary?.upcomingMaturities && data.gradingSummary.upcomingMaturities.length > 0 && (
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3 text-xs">
-            <div className="mb-1.5 font-medium text-zinc-200">
-              Upcoming Harmonic Maturities ({data.gradingSummary.upcomingMaturities.length})
-            </div>
-            <div className="space-y-1">
-              {data.gradingSummary.upcomingMaturities.slice(0, 5).map((m) => (
-                <div key={m.decisionId} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
-                  <span className="font-mono text-[11px]">
-                    {m.subject} · {m.direction.toUpperCase()} · {m.horizon} · {m.harmonicReference}
-                  </span>
-                  <span className="text-zinc-400">
-                    Matures {new Date(m.matureAt).toLocaleString()}
-                    {m.filingUrl && (
-                      <a
-                        href={m.filingUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="ml-2 text-sky-400 hover:underline"
-                      >
-                        Verify →
-                      </a>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* SECTION B: ARISTOTLE VERIFIED RUNTIME */}
-      <div className="space-y-4 rounded-xl border border-orange-500/25 bg-zinc-900/35 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-orange-400">
-              Section B · Aristotle Verified Runtime (Formal Proof)
-            </div>
-            <p className="text-xs text-zinc-500">
-              Machine-checked formal verification of deterministic P1–P5 boundary kernels under stated assumptions.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Aristotle Verification Policy Mode"
-              value={policyMode}
-              disabled={busy !== null}
-              onChange={(e) =>
-                void runAction("aristotleUpdatePolicy", { mode: e.target.value })
-              }
-              className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200"
-            >
-              <option value="OFF">Policy: OFF</option>
-              <option value="ADVISORY">Policy: ADVISORY</option>
-              <option value="STRICT">Policy: STRICT</option>
-            </select>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void runAction("aristotleVerify")}
-              className="rounded-lg bg-orange-500/20 px-3 py-1.5 text-xs font-medium text-orange-300 ring-1 ring-orange-500/40 hover:bg-orange-500/30 disabled:opacity-50"
-            >
-              {busy === "aristotleVerify" ? "Queuing..." : "Request Aristotle Verification"}
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void runAction("aristotleInvalidate")}
-              className="rounded-lg bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 ring-1 ring-zinc-700 hover:bg-zinc-700 disabled:opacity-50"
-            >
-              Mark Stale
-            </button>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Verification State</div>
-            <div className="mt-1">
-              <span
-                className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(
-                  latestAristotleProof?.resolvedStatus ?? "NOT_VERIFIED",
-                )}`}
-              >
-                {latestAristotleProof ? latestAristotleProof.resolvedStatus : "NOT VERIFIED"}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-zinc-500">
-              {activeJob ? `Worker: ${activeJob.state}` : "No queued job"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Lifecycle</div>
-            <div className="mt-1">
-              <span
-                className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(
-                  latestAristotleProof?.lifecycleStatus ?? "NONE",
-                )}`}
-              >
-                {latestAristotleProof ? latestAristotleProof.lifecycleStatus : "NONE"}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-zinc-500">
-              {latestAristotleProof?.resolvedAt
-                ? `Verified ${new Date(latestAristotleProof.resolvedAt).toLocaleDateString()}`
-                : "Awaiting external run"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Runtime &amp; Kernel Set</div>
-            <div className="mt-1 font-mono text-xs font-medium text-zinc-100">
-              {attestation?.runtimeVersion ?? "optra.runtime.v3"}
-            </div>
-            <div className="mt-0.5 font-mono text-[11px] text-zinc-400">
-              {attestation?.kernelSetVersion ?? "optra.kernels.v2"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Runtime Hash</div>
-            <div className="mt-1">
-              <span
-                className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ring-1 ${statusBadgeClass(
-                  attestation?.matched ? "MATCH" : "MISMATCH",
-                )}`}
-              >
-                {attestation?.matched ? "MATCH" : "MISMATCH"}
-              </span>
-            </div>
-            <div className="mt-1 truncate font-mono text-[11px] text-zinc-400">
-              {attestation?.proofContextHash.slice(0, 16) ?? "—"}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-            <div className="text-[11px] uppercase tracking-wider text-zinc-500">Critical Properties</div>
-            <div className="mt-1 text-sm font-semibold text-zinc-100">
-              {latestAristotleProof ? `${provedCount} / ${latestAristotleProof.properties.length} PROVED` : "0 / 5 PROVED"}
-            </div>
-            <div className="mt-0.5 text-[11px] text-zinc-400">
-              {attestation?.compiledArtifactPresent ? "Compiled WASM attested" : "Source bundle hashed"}
-            </div>
-          </div>
-        </div>
-
-        {/* Property Table */}
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3">
-          <div className="mb-2 flex items-center justify-between text-xs font-medium text-zinc-200">
-            <span>Critical Boundary Properties (P1–P5)</span>
-            {latestAristotleProof?.providerUrl && (
-              <a
-                href={latestAristotleProof.providerUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-orange-400 hover:underline"
-              >
-                Provider Evidence ({latestAristotleProof.providerProjectId?.slice(0, 8)}) →
-              </a>
-            )}
-          </div>
-          <div className="divide-y divide-zinc-800/70 text-xs">
-            {["P1", "P2", "P3", "P4", "P5"].map((pid) => {
-              const prop = latestAristotleProof?.properties.find((p) => p.propertyId === pid);
-              const status = prop?.status ?? "UNVERIFIED";
-              return (
-                <div key={pid} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div>
-                    <span className="font-mono font-semibold text-zinc-100">{pid}</span>
-                    <span className="ml-2 text-zinc-300">{PROPERTY_TITLES[pid]}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {prop && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProp(selectedProp?.propertyId === pid ? null : prop)}
-                        className="text-[11px] text-zinc-400 underline hover:text-zinc-200"
-                      >
-                        {selectedProp?.propertyId === pid ? "Hide details" : "Inspect"}
-                      </button>
-                    )}
-                    <span className={`rounded px-2 py-0.5 font-mono text-[11px] ring-1 ${statusBadgeClass(status)}`}>
-                      {status}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Selected Property Detail & Counterexample Inspection */}
-        {selectedProp && (
-          <div className="rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <strong className="text-zinc-100">
-                {selectedProp.propertyId} — {PROPERTY_TITLES[selectedProp.propertyId]}
-              </strong>
-              <span className={`rounded px-2 py-0.5 font-mono text-[11px] ring-1 ${statusBadgeClass(selectedProp.status)}`}>
-                {selectedProp.status}
-              </span>
-            </div>
-            {selectedProp.summary && <p className="text-zinc-300">{selectedProp.summary}</p>}
-            {selectedProp.assumptions.length > 0 && (
-              <div>
-                <div className="text-[11px] uppercase text-zinc-500">Assumptions</div>
-                <ul className="mt-1 list-disc pl-4 text-zinc-400">
-                  {selectedProp.assumptions.map((a) => (
-                    <li key={a}>{a}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {selectedProp.counterexample && (
-              <div className="rounded border border-rose-500/30 bg-rose-500/10 p-2 text-rose-200">
-                <div className="font-semibold">Counterexample / Refutation Evidence</div>
-                <p className="mt-0.5">{selectedProp.counterexample.summary}</p>
-                {selectedProp.counterexample.artifactRef && (
-                  <div className="mt-1 font-mono text-[11px]">
-                    Artifact: {selectedProp.counterexample.artifactRef}
-                  </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm">
+                  Actions
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {!isRegistered && (
+                  <DropdownMenuItem onClick={() => void runAction("register", { name: agentName }, "Registered on Harmonic")}>
+                    Register on Harmonic
+                  </DropdownMenuItem>
                 )}
-              </div>
-            )}
+                <DropdownMenuItem onClick={() => void runAction("reconcile")}>
+                  Reconcile Harmonic Grades
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void runAction("aristotleVerify", {}, "Aristotle verification queued")}>
+                  Queue Aristotle Verification
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void runAction("aristotleInvalidate", {}, "Proof marked STALE")}>
+                  Mark Current Proof Stale
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-        )}
+        </CardHeader>
 
-        {/* Unified Decision Envelopes */}
-        {aristotle?.decisionEnvelopes && aristotle.decisionEnvelopes.length > 0 && (
-          <div className="rounded-lg border border-zinc-800/80 bg-zinc-950/60 p-3 text-xs">
-            <div className="mb-2 font-medium text-zinc-200">
-              Unified Decision Envelopes ({aristotle.decisionEnvelopes.length})
-            </div>
-            <div className="space-y-1.5">
-              {aristotle.decisionEnvelopes.slice(0, 5).map((env) => (
-                <div key={env.decisionId} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
-                  <span className="font-mono text-[11px]">
-                    {env.decisionId.slice(0, 18)} · {env.verificationMode}:{env.verificationDecision}
-                    {env.harmonicFilingId ? ` · Filing ${env.harmonicFilingId}` : ""}
-                  </span>
-                  <span className="text-zinc-400">
-                    Proofs: {env.applicableProofIds.length} · {env.executionResult ?? "RECORDED"}
-                  </span>
+        <CardContent className="pt-4">
+          <Tabs defaultValue="aristotle" className="space-y-4">
+            <TabsList>
+              <TabsTrigger value="aristotle" id="aristotle">
+                Aristotle Verified Runtime
+              </TabsTrigger>
+              <TabsTrigger value="harmonic" id="harmonic">
+                Harmonic Outcome Grading
+              </TabsTrigger>
+            </TabsList>
+
+            {/* SECTION B: ARISTOTLE VERIFIED RUNTIME */}
+            <TabsContent value="aristotle" className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={badgeVariant(currentProof?.resolvedStatus ?? "NONE")}>
+                    {currentProof ? `${provedCount}/5 ${currentProof.resolvedStatus}` : "NOT VERIFIED"}
+                  </Badge>
+                  <Badge variant={badgeVariant(currentProof?.lifecycleStatus ?? "NONE")}>
+                    {currentProof ? currentProof.lifecycleStatus : "NO PROOF"}
+                  </Badge>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Badge variant={badgeVariant(hashDisplay)}>
+                        Runtime Hash: {hashDisplay}
+                      </Badge>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="max-w-xs text-xs">
+                        {attestation?.compiledArtifactPresent
+                          ? `Compiled WASM attested (${attestation.executableArtifactSha256?.slice(0, 18)}...)`
+                          : "Source bundle hashed; WASM artifact not loaded"}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                  <Badge variant={policyMode === "STRICT" ? "default" : "secondary"}>
+                    Policy: {policyMode}
+                  </Badge>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
 
-      {/* OPTRA TAPE */}
-      {data?.tapeEvents && data.tapeEvents.length > 0 && (
-        <div className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 p-4 text-xs">
-          <div className="mb-2 font-medium text-zinc-200">
-            OPTRA Verification &amp; Harmonic Tape ({data.tapeEvents.length})
-          </div>
-          <ul className="space-y-1.5">
-            {data.tapeEvents.slice(0, 10).map((ev) => (
-              <li key={ev.id} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
-                <span>
-                  <code className="font-mono text-[11px] text-orange-300">{ev.eventType}</code>{" "}
-                  — {ev.reason}
-                </span>
-                <span className="text-[11px] text-zinc-500">
-                  {new Date(ev.createdAt).toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={policyMode}
+                    disabled={busy !== null}
+                    onValueChange={(val) =>
+                      void runAction("aristotleUpdatePolicy", { mode: val }, `Policy updated to ${val}`)
+                    }
+                  >
+                    <SelectTrigger className="w-[165px]">
+                      <SelectValue placeholder="Policy Mode" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="OFF">Policy: OFF</SelectItem>
+                      <SelectItem value="ADVISORY">Policy: ADVISORY</SelectItem>
+                      <SelectItem value="STRICT">Policy: STRICT</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {currentProof?.providerUrl && (
+                    <Button variant="outline" size="sm" asChild>
+                      <a href={currentProof.providerUrl} target="_blank" rel="noreferrer">
+                        Official Aristotle Evidence →
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Property</TableHead>
+                    <TableHead>Boundary</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Details</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {["P1", "P2", "P3", "P4", "P5"].map((pid) => {
+                    const prop = currentProof?.properties.find((p) => p.propertyId === pid);
+                    const status = prop?.status ?? "UNVERIFIED";
+                    return (
+                      <TableRow key={pid}>
+                        <TableCell className="font-mono font-semibold">{pid}</TableCell>
+                        <TableCell>{PROPERTY_META[pid]?.title}</TableCell>
+                        <TableCell>
+                          <Badge variant={badgeVariant(status)}>{status}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {prop ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setSelectedProp(prop)}
+                            >
+                              Inspect
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-zinc-500">—</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+
+              {refutationProof && (
+                <Card className="border-amber-500/30 bg-amber-950/10">
+                  <CardHeader className="py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-sm text-amber-300">
+                          Mandatory V3 Negative Verification Test (Isolated Fixture)
+                        </CardTitle>
+                        <CardDescription className="text-xs text-zinc-400">
+                          Intentionally broken staging breaker fixture confirmed REFUTED with counterexample; kept separate from CURRENT runtime proofs.
+                        </CardDescription>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="destructive">REFUTED</Badge>
+                        {refutationProof.providerUrl && (
+                          <Button variant="outline" size="sm" asChild>
+                            <a href={refutationProof.providerUrl} target="_blank" rel="noreferrer">
+                              Refutation Evidence →
+                            </a>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </CardHeader>
+                </Card>
+              )}
+            </TabsContent>
+
+            {/* SECTION A: HARMONIC OUTCOME GRADING */}
+            <TabsContent value="harmonic" className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={isRegistered ? "default" : "secondary"}>
+                    {isRegistered ? "REGISTERED" : binding?.registrationStatus ?? "UNREGISTERED"}
+                  </Badge>
+                  {binding?.harmonicRegistryId && (
+                    <span className="font-mono text-xs text-zinc-400">
+                      {binding.harmonicRegistryId}
+                      {binding.harmonicIdentity ? ` (${binding.harmonicIdentity})` : ""}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => void runAction("reconcile")}
+                  >
+                    {busy === "reconcile" ? "Reconciling..." : "Reconcile Grades"}
+                  </Button>
+                  {summary?.agentUrl && (
+                    <Button variant="outline" size="sm" asChild>
+                      <a href={summary.agentUrl} target="_blank" rel="noreferrer">
+                        Registry Profile →
+                      </a>
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Card className="border-zinc-800 bg-zinc-900/40">
+                  <CardHeader className="p-3 pb-1">
+                    <CardDescription className="text-[11px] uppercase">Filings &amp; Graded</CardDescription>
+                    <CardTitle className="text-lg">
+                      {summary?.totalFiled ?? 0} filed · {summary?.totalGraded ?? 0} graded
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-3 pt-0 text-xs text-zinc-400">
+                    {summary?.pendingCount ?? 0} pending
+                  </CardContent>
+                </Card>
+
+                <Card className="border-zinc-800 bg-zinc-900/40">
+                  <CardHeader className="p-3 pb-1">
+                    <CardDescription className="text-[11px] uppercase">Accuracy (Separate from Rank)</CardDescription>
+                    <CardTitle className="text-lg">
+                      {summary?.accuracyPct !== null && summary?.accuracyPct !== undefined
+                        ? `${summary.accuracyPct}%`
+                        : "n/a"}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-3 pt-0 text-xs text-zinc-400">
+                    {summary?.correctCount ?? 0} correct · {summary?.incorrectCount ?? 0} incorrect
+                  </CardContent>
+                </Card>
+
+                <Card className="border-zinc-800 bg-zinc-900/40 sm:col-span-2">
+                  <CardHeader className="p-3 pb-1">
+                    <CardDescription className="text-[11px] uppercase">
+                      Ranking Progress ({summary?.totalGraded ?? 0} / {summary?.rankingThreshold ?? 30} Graded)
+                    </CardDescription>
+                    <CardTitle className="text-sm">
+                      {summary?.rankingEligible
+                        ? "Rank-eligible on Harmonic Registry"
+                        : `${summary?.remainingToRankThreshold ?? 30} more graded filings needed for ranking`}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-3 pt-1">
+                    <Progress
+                      value={Math.min(
+                        100,
+                        ((summary?.totalGraded ?? 0) / (summary?.rankingThreshold ?? 30)) * 100,
+                      )}
+                    />
+                  </CardContent>
+                </Card>
+              </div>
+
+              {overdueMaturities.length > 0 && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  <strong>Overdue Outcomes Awaiting Reconciliation ({overdueMaturities.length}):</strong>{" "}
+                  {overdueMaturities.map((m) => `${m.subject} (${m.harmonicReference})`).join(", ")}
+                </div>
+              )}
+
+              {upcomingMaturities.length > 0 && (
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3 text-xs">
+                  <div className="mb-1.5 font-medium text-zinc-200">
+                    Upcoming Maturities ({upcomingMaturities.length})
+                  </div>
+                  <div className="space-y-1">
+                    {upcomingMaturities.map((m) => (
+                      <div key={m.decisionId} className="flex flex-wrap items-center justify-between gap-2 text-zinc-300">
+                        <span className="font-mono">
+                          {m.subject} · {m.direction.toUpperCase()} · {m.horizon} · {m.harmonicReference}
+                        </span>
+                        <span className="text-zinc-400">
+                          Matures {new Date(m.matureAt).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Asset</TableHead>
+                    <TableHead>Prediction</TableHead>
+                    <TableHead>Horizon</TableHead>
+                    <TableHead>Outcome</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Official Evidence</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(data?.expectations ?? []).length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center text-xs text-zinc-500">
+                        No Harmonic filings recorded for this agent yet.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    (data?.expectations ?? []).map((exp) => {
+                      const grade = gradeByDecision.get(exp.decisionId);
+                      const outcome = grade?.expectationOutcome ?? "PENDING";
+                      const filingUrl = exp.harmonicReference
+                        ? `https://harmonicagent.solutions/api/registry/filings/${exp.harmonicReference}`
+                        : exp.externalUrl;
+                      return (
+                        <TableRow key={exp.id}>
+                          <TableCell>
+                            <div className="flex items-center gap-2 font-medium">
+                              <AssetLogo symbol={exp.underlying} size={18} />
+                              <span>{exp.underlying}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono uppercase">{exp.direction}</TableCell>
+                          <TableCell className="font-mono">{exp.horizon}</TableCell>
+                          <TableCell>
+                            <Badge variant={badgeVariant(outcome)}>{outcome}</Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-zinc-400">{exp.status}</TableCell>
+                          <TableCell className="text-right">
+                            {filingUrl ? (
+                              <a
+                                href={filingUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-mono text-xs text-orange-400 hover:underline"
+                              >
+                                {exp.harmonicReference ?? "Inspect"} →
+                              </a>
+                            ) : (
+                              <span className="text-xs text-zinc-500">—</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+
+      {/* Property Inspect Dialog */}
+      <Dialog open={selectedProp !== null} onOpenChange={(open) => !open && setSelectedProp(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {selectedProp?.propertyId} — {selectedProp ? PROPERTY_META[selectedProp.propertyId]?.title : ""}
+            </DialogTitle>
+            <DialogDescription>
+              Kernel: {selectedProp ? PROPERTY_META[selectedProp.propertyId]?.kernel : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedProp && (
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-2">
+                <Badge variant={badgeVariant(selectedProp.status)}>{selectedProp.status}</Badge>
+                <span className="text-zinc-400">Externally proved on native Rust crate; WASM attested at runtime</span>
+              </div>
+              {selectedProp.summary && <p className="text-zinc-200">{selectedProp.summary}</p>}
+              {selectedProp.assumptions.length > 0 && (
+                <div>
+                  <div className="font-semibold uppercase text-zinc-400">Assumptions</div>
+                  <ul className="mt-1 list-disc pl-4 text-zinc-300">
+                    {selectedProp.assumptions.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {selectedProp.evidenceRefs[0] && (
+                <Button variant="outline" size="sm" asChild>
+                  <a href={selectedProp.evidenceRefs[0]} target="_blank" rel="noreferrer">
+                    Open Official Aristotle Evidence →
+                  </a>
+                </Button>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </TooltipProvider>
   );
 }

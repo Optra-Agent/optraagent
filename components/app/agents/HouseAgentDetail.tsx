@@ -89,6 +89,17 @@ export function HouseAgentDetail({ agentId }: { agentId: string }) {
         <div className="detail-status"><span className={`agent-status agent-status-${detail.status}`}>{detail.status}</span></div>
       </div>
 
+      <nav
+        aria-label="Agent sections"
+        className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 p-2"
+      >
+        <a href="#overview" className={buttonVariants({ variant: "ghost", size: "sm" })}>Overview</a>
+        <a href="#harmonic" className={buttonVariants({ variant: "ghost", size: "sm" })}>Harmonic</a>
+        <a href="#aristotle" className={buttonVariants({ variant: "ghost", size: "sm" })}>Aristotle</a>
+        <a href="#tape" className={buttonVariants({ variant: "ghost", size: "sm" })}>Tape</a>
+      </nav>
+
+      <div id="overview" />
       <Panel aria-label="Summary">
         <p className="panel-lede">{strategyLine[template]} on {detail.underlyingSymbol}. OPTRA-owned and read-only: you cannot trade this agent, and nothing here moves real funds. Premiums are modeled, never recorded venue quotes.</p>
         <dl className="metric-row">
@@ -169,6 +180,7 @@ export function HouseAgentDetail({ agentId }: { agentId: string }) {
       <Panel aria-label="Paper orders"><div className="panel-head"><h2>Modeled paper orders</h2></div><OrdersTable orders={detail.orders} /></Panel>
       <AgentEconomicsSection agentId={detail.id} mode="public" />
       <AgentVerificationSection agentId={detail.id} agentName={detail.name} mode="house" />
+      <div id="tape" />
       <Panel aria-label="Decision Tape">
         <div className="panel-head"><div><p className="eyebrow">APPEND-ONLY · PAPER</p><h2>Decision Tape</h2></div></div>
         <TapeList decisions={detail.decisions} />
