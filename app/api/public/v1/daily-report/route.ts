@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { count, eq, gte } from "drizzle-orm";
+import { and, count, eq, gte, isNotNull, notInArray } from "drizzle-orm";
 import { getDatabase } from "@/lib/db/client";
 import {
   agents,
   backtestRuns,
+  harmonicAgentBindings,
   harmonicExpectations,
   optraGrades,
   paperDecisions,
@@ -16,10 +17,40 @@ import { HARMONIC_RANKING_THRESHOLD, HARMONIC_SUPPORTED_ASSETS } from "@/lib/har
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const EXCLUDED_SECURITY_TEST_REGISTRY_IDS = [
+  "harmonic-attacker-owned",
+  "harmonic-pwned",
+  "harmonic-ev9087-probe",
+];
+
 export async function GET(): Promise<Response> {
   const db = await getDatabase();
   const since = new Date(Date.now() - 24 * 3600 * 1000);
   const aRepo = new AristotleRepository(db);
+
+  const excludedAgents = await db
+    .select({ id: harmonicAgentBindings.optraAgentId })
+    .from(harmonicAgentBindings)
+    .where(
+      notInArray(harmonicAgentBindings.harmonicRegistryId, ["harmonic-optra-x402", "harmonic-pentest-probe"]),
+    );
+  const excludedIds = excludedAgents.map((r) => r.id);
+
+  const validExpWhere =
+    excludedIds.length > 0
+      ? and(
+          isNotNull(harmonicExpectations.harmonicReference),
+          notInArray(harmonicExpectations.agentId, excludedIds),
+        )
+      : isNotNull(harmonicExpectations.harmonicReference);
+
+  const validGradeWhere =
+    excludedIds.length > 0
+      ? and(
+          isNotNull(optraGrades.harmonicReference),
+          notInArray(optraGrades.agentId, excludedIds),
+        )
+      : isNotNull(optraGrades.harmonicReference);
 
   const [
     houseAgents,
@@ -43,10 +74,10 @@ export async function GET(): Promise<Response> {
     db.select({ c: count() }).from(backtestRuns),
     db.select({ c: count() }).from(paperPositions).where(eq(paperPositions.status, "open")),
     db.select({ c: count() }).from(paperPositions),
-    db.select({ c: count() }).from(harmonicExpectations).where(gte(harmonicExpectations.createdAt, since)),
-    db.select({ c: count() }).from(harmonicExpectations),
-    db.select({ c: count() }).from(optraGrades).where(gte(optraGrades.gradedAt, since)),
-    db.select({ c: count() }).from(optraGrades),
+    db.select({ c: count() }).from(harmonicExpectations).where(and(validExpWhere, gte(harmonicExpectations.createdAt, since))),
+    db.select({ c: count() }).from(harmonicExpectations).where(validExpWhere),
+    db.select({ c: count() }).from(optraGrades).where(and(validGradeWhere, gte(optraGrades.gradedAt, since))),
+    db.select({ c: count() }).from(optraGrades).where(validGradeWhere),
     aRepo.listProofs(null, 5),
     verifyRuntimeAttestation(aRepo, {}),
   ]);
@@ -71,10 +102,32 @@ export async function GET(): Promise<Response> {
         harmonicFilings: Number(expTotal?.c ?? 0),
         harmonicGrades: Number(gradesTotal?.c ?? 0),
         harmonicRankingThreshold: HARMONIC_RANKING_THRESHOLD,
+        excludedSecurityTestIdentities: EXCLUDED_SECURITY_TEST_REGISTRY_IDS,
       },
       aristotle: {
-        currentProofs: aristotleProofs.filter((p) => p.lifecycleStatus === "CURRENT"),
-        attestation,
+        currentProofs: aristotleProofs
+          .filter((p) => p.lifecycleStatus === "CURRENT")
+          .map((p) => ({
+            id: p.id,
+            resolvedStatus: p.resolvedStatus,
+            lifecycleStatus: p.lifecycleStatus,
+            runtimeVersion: p.runtimeVersion,
+            kernelSetVersion: p.kernelSetVersion,
+            provedProperties: p.properties.filter((prop) => prop.status === "PROVED").length,
+            totalProperties: p.properties.length,
+            providerProjectId: p.providerProjectId,
+            providerRunId: p.providerRunId,
+            providerUrl: p.providerUrl,
+            resolvedAt: p.resolvedAt,
+          })),
+        attestation: {
+          runtimeVersion: attestation.runtimeVersion,
+          kernelSetVersion: attestation.kernelSetVersion,
+          attestationMode: attestation.attestationMode,
+          compiledArtifactPresent: attestation.compiledArtifactPresent,
+          matchedProofId: attestation.matchedProofId,
+          matched: attestation.matched,
+        },
       },
       officialLinks: {
         production: "https://optraagent.cc",
